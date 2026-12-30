@@ -83,6 +83,14 @@ and `zpool status -x`, `btrfs filesystem show` (CLI utilities are queried only i
 - `GET /api/mod/storage/status` — JSON: `md`, `zfs`, `zfs_warn`, `btrfs`, `errors`;
 - `GET /api/mod/storage/panel` — HTML fragment.
 
+### storage
+
+Настроек нет. Только чтение: `/proc/mdstat`, `zpool list -H -o name,health,capacity`
+и `zpool status -x`, `btrfs filesystem show` (CLI-утилиты опрашиваются, только если есть в `PATH`).
+
+- `GET /api/mod/storage/status` — JSON: `md`, `zfs`, `zfs_warn`, `btrfs`, `errors`;
+- `GET /api/mod/storage/panel` — HTML-фрагмент.
+
 ### systemd
 
 | key | default | meaning |

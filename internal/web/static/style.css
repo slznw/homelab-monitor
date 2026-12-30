@@ -155,6 +155,14 @@ h2 { font-size: 13px; margin: 0 0 8px; font-weight: 600; color: var(--muted); te
 .crit { color: var(--crit); }
 .ok { color: var(--ok); }
 
+.sparkbox { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sparkhead { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.spark { height: 34px; background: #0a0e14; border: 1px solid var(--line); border-radius: 4px; }
+.spark svg { display: block; width: 100%; height: 100%; }
+.spark polyline { fill: none; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.spark .s-cpu { stroke: var(--acc); }
+.spark .s-mem { stroke: var(--ok); }
+
 .mpanel { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; overflow-x: auto; }
 
 .mpanel table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
@@ -232,3 +240,34 @@ textarea.json {
   max-width: 420px;
 }
 .toast.bad { border-color: var(--crit); }
+
+.loginwrap {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(13, 17, 23, .96);
+}
+.loginbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(360px, 90vw);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+}
+.inp {
+  background: var(--panel2);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.inp:focus { outline: none; border-color: var(--acc); }

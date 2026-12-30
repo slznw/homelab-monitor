@@ -69,6 +69,12 @@ func (m *echo) Routes() map[string]http.HandlerFunc {
 	}
 }
 
+// Metrics publishes the ping counter as an example of the optional
+// api.Metrics interface (alerts can watch "echo.pings").
+func (m *echo) Metrics() map[string]float64 {
+	return map[string]float64{"pings": float64(m.hits.Load())}
+}
+
 func (m *echo) Widget() (api.Widget, bool) {
 	greeting := ""
 	if m.host != nil {

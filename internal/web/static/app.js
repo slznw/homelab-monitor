@@ -44,12 +44,46 @@ async function api(path, opts = {}) {
   const type = res.headers.get('content-type') || '';
   const data = type.includes('json') ? await res.json() : await res.text();
   if (!res.ok) {
+    if (res.status === 401 && path !== '/api/login') showLogin();
     const msg = data && typeof data === 'object' && data.error
       ? data.error
       : (typeof data === 'string' && data.trim() ? data : res.statusText);
     throw new Error(msg);
   }
   return data;
+}
+
+let loginShown = false;
+
+function showLogin(msg) {
+  if (loginShown) return;
+  loginShown = true;
+  if (state.es) { state.es.close(); state.es = null; }
+  if (state.timer) { clearInterval(state.timer); state.timer = 0; }
+
+  const input = el('input', {
+    class: 'inp', type: 'password', placeholder: 'api token', autocomplete: 'current-password',
+  });
+  const err = el('span', { class: 'crit small' }, msg || '');
+  const form = el('form', { class: 'loginbox' },
+    el('h1', {}, 'homelab-monitor'),
+    el('p', { class: 'muted small' }, 'auth is on — enter the token from -token-file'),
+    input,
+    el('div', { class: 'actions' },
+      el('button', { class: 'btn', type: 'submit' }, 'login'),
+      err));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    err.textContent = '';
+    try {
+      await api('/api/login', { method: 'POST', body: { token: input.value } });
+      location.reload();
+    } catch (e) {
+      err.textContent = e.message;
+    }
+  });
+  document.body.append(el('div', { class: 'loginwrap' }, form));
+  input.focus();
 }
 
 function toast(msg, bad = false) {
@@ -118,11 +152,79 @@ function renderDashboard() {
 }
 
 function widgetCard(w) {
-  return el('section', { class: 'card' },
+  const card = el('section', { class: 'card' },
     el('h2', {}, w.title || w.module),
     el('div', { class: 'rows' },
       ...(w.rows || []).map((r) => row(r.label, r.value, r.hint))));
+  if (w.module === 'system') {
+    const box = el('div', { class: 'sparkbox', 'data-spark': 'system' });
+    card.append(box);
+    drawSpark(box);
+    refreshSpark(false);
+  }
+  return card;
 }
+
+/* --- sparkline for the system card (no chart lib, just an svg polyline) --- */
+
+const spark = { win: '5m', data: null, at: 0, busy: false };
+
+const pct = (v) => Math.max(0, Math.min(100, Number(v) || 0));
+
+function sparkLine(points, field) {
+  const n = points.length;
+  if (n < 2) return '';
+  return points.map((p, i) =>
+    `${(i / (n - 1) * 100).toFixed(2)},${(30 - pct(p[field]) * 0.3).toFixed(2)}`).join(' ');
+}
+
+function drawSpark(box) {
+  const points = (spark.data && spark.data.points) || [];
+  if (!points.length) { box.replaceChildren(); return; }
+  const last = points[points.length - 1];
+  const tabs = ['5m', '1h'].map((w) =>
+    el('button', {
+      class: 'btn mini' + (spark.win === w ? '' : ' ghost'),
+      'data-spark-win': w,
+    }, w));
+  box.replaceChildren(
+    el('div', { class: 'sparkhead' },
+      el('span', { class: 'muted small' }, 'cpu / ram %'),
+      el('span', { class: 'spacer' }),
+      ...tabs),
+    el('div', {
+      class: 'spark',
+      html: `<svg viewBox="0 0 100 30" preserveAspectRatio="none">` +
+        `<polyline class="s-cpu" points="${sparkLine(points, 'cpu_percent')}"/>` +
+        `<polyline class="s-mem" points="${sparkLine(points, 'mem_used_pct')}"/>` +
+        `</svg>`,
+    }),
+    el('div', { class: 'muted small' },
+      `cpu ${last.cpu_percent.toFixed(1)}% · ram ${last.mem_used_pct.toFixed(1)}%`));
+}
+
+async function refreshSpark(force) {
+  if (!force && Date.now() - spark.at < 8000) return;
+  if (spark.busy) return;
+  spark.busy = true;
+  try {
+    spark.data = await api(`/api/mod/system/history?window=${spark.win}`);
+  } catch {
+    spark.data = spark.win === (spark.data && spark.data.window) ? spark.data : null;
+  }
+  spark.at = Date.now();
+  spark.busy = false;
+  document.querySelectorAll('[data-spark="system"]').forEach(drawSpark);
+}
+
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-spark-win]');
+  if (!btn) return;
+  spark.win = btn.dataset.sparkWin;
+  spark.at = 0;
+  refreshSpark(true);
+  document.querySelectorAll('[data-spark="system"]').forEach(drawSpark);
+});
 
 /* --- modules -------------------------------------------------------------- */
 
@@ -346,9 +448,20 @@ async function refreshHeader() {
     const st = await api('/api/status');
     $('#host').textContent = st.listen;
     $('#foot').textContent =
-      `v${st.version} · ${st.go} · heap ${fmtBytes(st.mem.heap_alloc)} · no auth, LAN only`;
-  } catch {
-    $('#host').textContent = 'offline';
+      `v${st.version} · ${st.go} · heap ${fmtBytes(st.mem.heap_alloc)} · ` +
+      (st.auth ? 'auth on' : 'no auth, LAN only');
+    if (st.auth && !$('#logout')) {
+      const b = el('button', {
+        class: 'btn mini ghost', id: 'logout',
+        onclick: async () => {
+          try { await api('/api/logout', { method: 'POST' }); } catch { /* cookie is gone anyway */ }
+          location.reload();
+        },
+      }, 'logout');
+      $('#foot').parentElement.append(b);
+    }
+  } catch (e) {
+    if (e.message !== 'unauthorized') $('#host').textContent = 'offline';
   }
 }
 

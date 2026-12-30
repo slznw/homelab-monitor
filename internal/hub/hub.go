@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,6 +26,9 @@ import (
 const (
 	callTimeout   = 10 * time.Second
 	widgetTimeout = 3 * time.Second
+
+	eventRingCap = 256
+	metricsTTL   = 5 * time.Second
 )
 
 // Info is the JSON shape of one module for /api/modules and the UI.
@@ -53,7 +57,8 @@ type Instance struct {
 	Source string
 
 	module api.Module
-	host   api.Host
+	host   *host
+	hub    *Hub
 	log    *logbuf.Buffer
 
 	mu      sync.Mutex
@@ -76,15 +81,26 @@ type Hub struct {
 	mu      sync.RWMutex
 	insts   map[string]*Instance
 	files   map[string]string // plugin path -> module name ("" = failed to load)
+
+	eventMu   sync.Mutex
+	eventSeq  uint64
+	eventRing []api.Event
+	eventHead int
+	eventN    int
+
+	metricsMu sync.Mutex
+	metricsAt time.Time
+	metrics   map[string]float64
 }
 
 // New registers all built-in modules. Call Boot or Apply afterwards.
 func New(store *config.Store, log *logbuf.Buffer) *Hub {
 	h := &Hub{
-		store: store,
-		log:   log,
-		insts: make(map[string]*Instance),
-		files: make(map[string]string),
+		store:     store,
+		log:       log,
+		insts:     make(map[string]*Instance),
+		files:     make(map[string]string),
+		eventRing: make([]api.Event, eventRingCap),
 	}
 	for _, build := range api.All() {
 		h.add(build(), "builtin")
@@ -119,10 +135,11 @@ func (h *Hub) add(m api.Module, source string) *Instance {
 		Desc:   m.Description(),
 		Source: source,
 		module: m,
+		hub:    h,
 		log:    h.log,
 		state:  "stopped",
 	}
-	in.host = &host{name: name, store: h.store, log: h.log}
+	in.host = &host{name: name, store: h.store, log: h.log, hub: h}
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -437,6 +454,125 @@ func (i *Instance) fail(what, want string) {
 	i.since = time.Now()
 	i.hash = want
 	i.log.Add(logbuf.Entry{Level: api.LevelError, Module: i.Name, Message: what})
+	if i.hub != nil {
+		i.hub.emitEvent("module_error", i.Name, what)
+	}
+}
+
+// --- core events and metrics ------------------------------------------------
+
+func (h *Hub) emitEvent(kind, module, text string) {
+	h.eventMu.Lock()
+	if h.eventRing == nil {
+		h.eventRing = make([]api.Event, eventRingCap)
+	}
+	h.eventSeq++
+	ev := api.Event{Seq: h.eventSeq, Time: time.Now(), Kind: kind, Module: module, Text: text}
+	h.eventRing[h.eventHead] = ev
+	h.eventHead = (h.eventHead + 1) % len(h.eventRing)
+	if h.eventN < len(h.eventRing) {
+		h.eventN++
+	}
+	h.eventMu.Unlock()
+}
+
+// events returns buffered events with Seq > after, oldest first.
+func (h *Hub) events(after uint64) []api.Event {
+	h.eventMu.Lock()
+	defer h.eventMu.Unlock()
+	out := make([]api.Event, 0, h.eventN)
+	if len(h.eventRing) == 0 {
+		return out
+	}
+	start := (h.eventHead - h.eventN + len(h.eventRing)) % len(h.eventRing)
+	for i := 0; i < h.eventN; i++ {
+		ev := h.eventRing[(start+i)%len(h.eventRing)]
+		if ev.Seq > after {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+// metricsSnapshot returns the cached snapshot of every running module that
+// implements api.Metrics, rebuilding it at most once per metricsTTL.
+func (h *Hub) metricsSnapshot() map[string]float64 {
+	h.metricsMu.Lock()
+	if !h.metricsAt.IsZero() && time.Since(h.metricsAt) < metricsTTL {
+		out := cloneMetrics(h.metrics)
+		h.metricsMu.Unlock()
+		return out
+	}
+	h.metricsMu.Unlock()
+
+	snap := h.collectMetrics()
+
+	h.metricsMu.Lock()
+	h.metrics = snap
+	h.metricsAt = time.Now()
+	out := cloneMetrics(snap)
+	h.metricsMu.Unlock()
+	return out
+}
+
+func (h *Hub) collectMetrics() map[string]float64 {
+	h.mu.RLock()
+	list := make([]*Instance, 0, len(h.insts))
+	for _, in := range h.insts {
+		list = append(list, in)
+	}
+	h.mu.RUnlock()
+
+	out := make(map[string]float64)
+	for _, in := range list {
+		mp, ok := in.moduleMetrics()
+		if !ok {
+			continue
+		}
+		for k, v := range mp {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
+			out[in.Name+"."+k] = v
+		}
+	}
+	return out
+}
+
+func cloneMetrics(in map[string]float64) map[string]float64 {
+	out := make(map[string]float64, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func (i *Instance) moduleMetrics() (map[string]float64, bool) {
+	i.mu.Lock()
+	m, running := i.module, i.state == "running"
+	i.mu.Unlock()
+	if !running {
+		return nil, false
+	}
+	mp, ok := m.(api.Metrics)
+	if !ok {
+		return nil, false
+	}
+	ch := make(chan map[string]float64, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				ch <- nil
+			}
+		}()
+		ch <- mp.Metrics()
+	}()
+	select {
+	case v := <-ch:
+		return v, v != nil
+	case <-time.After(widgetTimeout):
+		return nil, false
+	}
 }
 
 func (i *Instance) info() Info {
@@ -506,9 +642,35 @@ type host struct {
 	name  string
 	store *config.Store
 	log   *logbuf.Buffer
+	hub   *Hub
 }
 
 func (h *host) Log() api.Logger { return logger{h: h} }
+
+func (h *host) Rules() []api.Rule {
+	cfg := h.store.Get()
+	mc, ok := cfg.Modules[h.name]
+	if !ok || len(mc.Rules) == 0 {
+		return nil
+	}
+	out := make([]api.Rule, len(mc.Rules))
+	copy(out, mc.Rules)
+	return out
+}
+
+func (h *host) Metrics() map[string]float64 {
+	if h.hub == nil {
+		return nil
+	}
+	return h.hub.metricsSnapshot()
+}
+
+func (h *host) Events(after uint64) []api.Event {
+	if h.hub == nil {
+		return nil
+	}
+	return h.hub.events(after)
+}
 
 func (h *host) Setting(key string) string {
 	cfg := h.store.Get()
@@ -552,7 +714,10 @@ func (l logger) Error(msg string, kv ...any) { l.log(api.LevelError, msg, kv...)
 // --- helpers ----------------------------------------------------------------
 
 func settingsHash(mc config.Module) string {
-	b, _ := json.Marshal(mc.Settings)
+	b, _ := json.Marshal(struct {
+		Settings map[string]string `json:"settings"`
+		Rules    []api.Rule        `json:"rules"`
+	}{mc.Settings, mc.Rules})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
 }

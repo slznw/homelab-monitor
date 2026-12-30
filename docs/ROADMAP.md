@@ -99,6 +99,9 @@ either a root service or a separate helper; decide deliberately.
 **Status:** done in the `dev` branch — `storage` module: `/proc/mdstat`, `zpool list -H` + `zpool status -x`,
 `btrfs filesystem show`; `/api/mod/storage/status`, widget and panel; metrics `md_degraded`, `zfs_unhealthy`.
 
+**Статус:** сделано в ветке `dev` — модуль `storage`: `/proc/mdstat`, `zpool list -H` + `zpool status -x`,
+`btrfs filesystem show`; `/api/mod/storage/status`, виджет и панель; метрики `md_degraded`, `zfs_unhealthy`.
+
 ---
 
 ## Priority 2 — architectural steps
