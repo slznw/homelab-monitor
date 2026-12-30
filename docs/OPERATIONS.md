@@ -1,101 +1,103 @@
-# Эксплуатация
+# Operations
 
-Runbook: что делать руками в обычной жизни и что смотреть, когда что-то сломалось.
-Установка — в `DEPLOY.md`, устройство кода — в `ARCHITECTURE.md`.
+[Русский](OPERATIONS_RU.md)
+
+Runbook: what to do by hand in everyday life and what to look at when something breaks.
+Installation — in `DEPLOY.md`, code structure — in `ARCHITECTURE.md`.
 
 ---
 
-## 1. Что где лежит
+## 1. What lives where
 
-| путь | что |
+| path | what |
 |---|---|
-| `/usr/local/bin/homelab-monitor` | бинарник |
-| `/etc/homelab-monitor/config.json` | конфиг (пишется и из UI) |
-| `/opt/homelab-monitor/plugins/*.so` | плагины |
-| `systemctl status homelab-monitor` | юнит |
-| `journalctl -u homelab-monitor` | логи процесса (stderr) |
+| `/usr/local/bin/homelab-monitor` | the binary |
+| `/etc/homelab-monitor/config.json` | config (also written from the UI) |
+| `/opt/homelab-monitor/plugins/*.so` | plugins |
+| `systemctl status homelab-monitor` | the unit |
+| `journalctl -u homelab-monitor` | process logs (stderr) |
 
-Состояния на диске, кроме конфига, нет: история метрик и логи живут только в памяти
-и умирают вместе с процессом.
+There is no on-disk state besides the config: metric history and logs live only in memory
+and die with the process.
 
 ---
 
-## 2. Ежедневное
+## 2. Daily
 
 ```bash
-sudo systemctl status homelab-monitor --no-pager     # живой?
-sudo systemctl restart homelab-monitor               # рестарт
-sudo systemctl reload-or-restart homelab-monitor     # reload не поддержан, будет restart
-journalctl -u homelab-monitor -f                     # логи
-journalctl -u homelab-monitor --since "1 hour ago"   # что было
+sudo systemctl status homelab-monitor --no-pager     # alive?
+sudo systemctl restart homelab-monitor               # restart
+sudo systemctl reload-or-restart homelab-monitor     # reload not supported, will restart
+journalctl -u homelab-monitor -f                     # logs
+journalctl -u homelab-monitor --since "1 hour ago"   # what happened
 ```
 
-Версия:
+Version:
 
 ```bash
 /usr/local/bin/homelab-monitor -version
 curl -s localhost:7777/api/status | jq -r .version
 ```
 
-Конфиг из UI переживает рестарт; правки, сделанные «в редакторе», подхватываются за 2 секунды
-без рестарта (кроме `listen`, `plugins_dir`, `log_buffer`).
+Config written from the UI survives a restart; edits made "in the editor" are picked up within 2 seconds
+without a restart (except `listen`, `plugins_dir`, `log_buffer`).
 
 ---
 
-## 3. Симптом → причина → что делать
+## 3. Symptom → cause → what to do
 
-| симптом | причина | лечение |
+| symptom | cause | cure |
 |---|---|---|
-| сервис не стартует, в логе `listen ... address already in use` | порт занят | `ss -ltnp \| grep 7777`, сменить порт в конфиге |
-| сервис не стартует, `config: parse ...` | битый JSON **на старте** | починить файл; если нет бэкапа — удалить и получить дефолт (потеряются настройки модулей) |
-| после правки конфига руками в логе `config reload: parse ...` | битый JSON, но процесс жив | исправить файл; пока работает прошлый конфиг |
-| в UI модуль `error: init: systemctl not found` | нет `systemctl` (контейнер/chroot) | выключить модуль systemd, включить на нормальном хосте |
-| в UI модуль `error`, `message` пустой | модуль вернул ошибку изнутри `Status()` | кнопка **restart**; если повторяется — смотреть лог модуля |
-| кнопки start/stop в панели systemd не появляются | `allow_control=false` или юнит не в `units` | конфиг: `allow_control: "true"` и перечислить юниты; они же — в polkit-правиле |
-| кнопки есть, но ответ `403` | polkit не пропустил | проверить правило: `sudo -u homelab systemctl restart <unit>`; `systemctl restart polkit` |
-| кнопки есть, ответ `502` | `systemctl` вернул ошибку | смотреть поле `output` в ответе API и `journalctl` |
-| страница Logs пустая, хотя сервис пишет | SSE буферизуется прокси | `proxy_buffering off`, `proxy_read_timeout 1h` (см. DEPLOY.md) |
-| лог в UI показывает «дырки» при активном модуле | подписчик не успевает, записи дропаются | норма; увеличить `log_buffer` не поможет — это про скорость клиента |
-| `plugin was built with a different version of package ...` | плагин собран другим toolchain/флагами | пересобрать плагин тем же Go, без `-trimpath` |
-| плагин лежит в каталоге, но модуля нет | ошибка загрузки или файл уже помечен как неудачный | лог `plugin <file>: ...`; после исправления перезапустить сервис |
-| модуль был, стал `plugin`-файл исчез | `reconcilePlugins` убрал его из списка | вернуть `.so`; код из памяти не выгружается, но модуль перестаёт быть доступен |
-| `GET /api/mod/<name>/panel` отдаёт 404 | модуль выключен или у него нет роута `panel` | включить модуль / проверить `Routes()` |
-| дашборд без карточек | все модули выключены или их виджеты не уложились в 3 с | включить модуль; проверить `GET /api/widgets` |
-| RSS растёт без остановки | модуль-виновник (плагин/утечка горутин) | выключить модули по одному, найти; горутины видно в `pprof` (сейчас не включён) |
-| после смены `listen` ничего не изменилось | этот ключ применяется только рестартом | рестарт сервиса |
+| service won't start, log says `listen ... address already in use` | port is busy | `ss -ltnp \| grep 7777`, change the port in the config |
+| service won't start, `config: parse ...` | broken JSON **at startup** | fix the file; if there's no backup — delete it and get the default (module settings are lost) |
+| after editing the config by hand, log says `config reload: parse ...` | broken JSON, but the process is alive | fix the file; the previous config keeps working in the meantime |
+| in the UI the module is `error: init: systemctl not found` | no `systemctl` (container/chroot) | disable the systemd module, enable it on a normal host |
+| in the UI the module is `error` with an empty `message` | the module returned an error from inside `Status()` | press **restart**; if it repeats — check the module log |
+| start/stop buttons don't appear in the systemd panel | `allow_control=false` or the unit is not in `units` | config: `allow_control: "true"` and list the units; same list in the polkit rule |
+| buttons are there, but response is `403` | polkit denied it | check the rule: `sudo -u homelab systemctl restart <unit>`; `systemctl restart polkit` |
+| buttons are there, response is `502` | `systemctl` returned an error | look at the `output` field in the API response and in `journalctl` |
+| Logs page is empty though the service is logging | SSE is buffered by a proxy | `proxy_buffering off`, `proxy_read_timeout 1h` (see DEPLOY.md) |
+| the UI log shows "holes" while a module is active | the subscriber can't keep up, entries are dropped | normal; raising `log_buffer` won't help — it's about client speed |
+| `plugin was built with a different version of package ...` | plugin built with another toolchain/flags | rebuild the plugin with the same Go, without `-trimpath` |
+| the plugin is in the directory but the module isn't there | load error or the file is already marked as failed | log `plugin <file>: ...`; after fixing, restart the service |
+| module was there, now it's gone — the `plugin` file vanished | `reconcilePlugins` removed it from the list | put the `.so` back; the code is not unloaded from memory, but the module stops being available |
+| `GET /api/mod/<name>/panel` returns 404 | module disabled or it has no `panel` route | enable the module / check `Routes()` |
+| dashboard has no cards | all modules disabled or their widgets didn't finish in 3 s | enable a module; check `GET /api/widgets` |
+| RSS grows without stopping | a culprit module (plugin/goroutine leak) | disable modules one by one to find it; goroutines are visible in `pprof` (currently not enabled) |
+| after changing `listen` nothing happened | this key is only applied on restart | restart the service |
 
 ---
 
-## 4. Типовые операции
+## 4. Common operations
 
-### Включить/выключить модуль
+### Enable/disable a module
 
-Из UI (Modules → enable/disable) либо руками:
+From the UI (Modules → enable/disable) or by hand:
 
 ```bash
 sudo -u homelab jq '.modules.systemd.enabled = false' /etc/homelab-monitor/config.json > /tmp/c \
   && sudo -u homelab mv /tmp/c /etc/homelab-monitor/config.json
 ```
 
-или через API:
+or via the API:
 
 ```bash
 curl -sX POST localhost:7777/api/modules/systemd/disable
 ```
 
-Оба пути эквивалентны: `config.json` пишется, модуль применяется сразу.
+Both paths are equivalent: `config.json` is written, the module is applied immediately.
 
-### Добавить плагин
+### Add a plugin
 
 ```bash
 sudo install -m 0755 new.so /opt/homelab-monitor/plugins/
-sudo systemctl restart homelab-monitor          # или тронуть конфиг / нажать restart в UI
+sudo systemctl restart homelab-monitor          # or touch the config / press restart in the UI
 curl -s localhost:7777/api/modules | jq '.[] | select(.source | startswith("plugin"))'
 ```
 
-Модуль появится **выключенным**: включи в UI или впиши в `config.modules.<name>`.
+The module appears **disabled**: enable it in the UI or add it to `config.modules.<name>`.
 
-### Сменить порт
+### Change the port
 
 ```bash
 sudo systemctl stop homelab-monitor
@@ -104,7 +106,7 @@ sudo -u homelab jq '.listen = "127.0.0.1:8080"' /etc/homelab-monitor/config.json
 sudo systemctl start homelab-monitor
 ```
 
-### Обновить бинарник
+### Update the binary
 
 ```bash
 cd ~/homelab-monitor-src && git pull && make build
@@ -114,71 +116,71 @@ sudo systemctl start homelab-monitor
 curl -s localhost:7777/api/status | jq -r .version
 ```
 
-Плагины пересобрать (`make plugins`) и переустановить — иначе они не загрузятся.
+Rebuild plugins (`make plugins`) and reinstall them — otherwise they won't load.
 
-### Откат
+### Rollback
 
-Держи старый бинарник: `sudo cp /usr/local/bin/homelab-monitor /usr/local/bin/homelab-monitor.bak`
-перед обновлением. Откат — остановить, вернуть `.bak` на место, запустить.
-Конфиг обратной совместимости не требует: неизвестные ключи модули просто игнорируют,
-но `DisallowUnknownFields` в `PUT /api/config` о них сообщит.
+Keep the old binary: `sudo cp /usr/local/bin/homelab-monitor /usr/local/bin/homelab-monitor.bak`
+before updating. To roll back — stop, put `.bak` back in place, start.
+The config requires no backward compatibility: modules simply ignore unknown keys,
+but `DisallowUnknownFields` in `PUT /api/config` will report them.
 
-### Бэкап и восстановление
+### Backup and restore
 
-Бэкапить надо ровно два предмета:
+Exactly two things need backing up:
 
 ```bash
 sudo tar czf homelab-monitor-$(date +%F).tar.gz \
   /etc/homelab-monitor /opt/homelab-monitor/plugins
 ```
 
-Восстановление: распаковать на место, `chown -R homelab:homelab`, рестарт.
-Метрики и логи не бэкапятся — их не существует на диске.
+Restore: unpack in place, `chown -R homelab:homelab`, restart.
+Metrics and logs aren't backed up — they don't exist on disk.
 
 ---
 
-## 5. Мониторинг самого монитора
+## 5. Monitoring the monitor itself
 
-Пока нет `/healthz`, минимальный вариант — cron/systemd-timer с curl:
+There's no `/healthz` yet, the minimal option is a cron/systemd-timer with curl:
 
 ```bash
 # /etc/cron.d/homelab-monitor-health
 */5 * * * * root curl -fsS --max-time 3 http://127.0.0.1:7777/api/status >/dev/null || systemctl restart homelab-monitor
 ```
 
-Осторожно с этим: если сервис лежит по причине занятого порта, рестарт ничего не даст,
-зато каждые 5 минут будет писать в лог. Надёжнее — `Restart=on-failure` в юните и внешний
-ping (например, с другой машины), чтобы не было петли «сам себя рестартит».
+Be careful with this: if the service is down because of a busy port, restarting won't help,
+but it will write to the log every 5 minutes. More reliable — `Restart=on-failure` in the unit and an external
+ping (e.g. from another machine), so there's no "restarts itself in a loop".
 
-Лимит памяти в юните — `MemoryMax=64M`: при утечке systemd прибьёт процесс и поднимет заново.
-
----
-
-## 6. Безопасность: чек-лист
-
-- [ ] порт слушает LAN, не интернет (`ss -ltnp`, `ufw status`);
-- [ ] если наружу — только через reverse-proxy с TLS **и** basic-auth/oauth2-proxy;
-- [ ] `allow_control=false`, пока реально не нужно управление сервисами;
-- [ ] в `units` только те юниты, которые не жалко остановить;
-- [ ] polkit-правило перечисляет те же юниты, что `units` в конфиге;
-- [ ] `/etc/homelab-monitor` — `0750`, файл `0640`, владелец `homelab`;
-- [ ] плагины ставятся только из исходников, которые ты прочитал (`.so` — это код с полными правами процесса);
-- [ ] `journalctl` не хранит секретов: модули не должны логировать токены.
-
-Помни: у API нет авторизации, поэтому любой, кто дотянулся до порта, может выключить модули,
-переписать конфиг и (при включённом control) дёргать разрешённые юниты systemd.
+The memory limit in the unit — `MemoryMax=64M`: on a leak systemd will kill the process and bring it back.
 
 ---
 
-## 7. Ограничения текущей версии
+## 6. Security: checklist
 
-| чего нет | следствие |
+- [ ] the port listens on LAN, not the internet (`ss -ltnp`, `ufw status`);
+- [ ] if exposed to the internet — only through a reverse-proxy with TLS **and** basic-auth/oauth2-proxy;
+- [ ] `allow_control=false` until service control is really needed;
+- [ ] in `units` only those units you don't mind stopping;
+- [ ] the polkit rule lists the same units as `units` in the config;
+- [ ] `/etc/homelab-monitor` — `0750`, file `0640`, owner `homelab`;
+- [ ] plugins are installed only from sources you've read (`.so` is code with the process's full rights);
+- [ ] `journalctl` holds no secrets: modules must not log tokens.
+
+Remember: the API has no authorization, so anyone who reaches the port can disable modules,
+rewrite the config and (with control enabled) poke the allowed systemd units.
+
+---
+
+## 7. Current version limitations
+
+| what's missing | consequence |
 |---|---|
-| истории метрик | нет графиков, только «сейчас» |
-| алертов | о проблеме узнаёшь, когда откроешь дашборд |
-| auth/TLS | только доверенная сеть |
-| многохостовости | одна панель = одна машина |
-| схемы настроек модулей | настройки правятся JSON-ом руками |
-| `/metrics` для Prometheus | внешний мониторинг только через `/api/status` |
+| metric history | no graphs, only "now" |
+| alerts | you learn about a problem when you open the dashboard |
+| auth/TLS | trusted network only |
+| multi-host | one panel = one machine |
+| module settings schema | settings are edited as raw JSON by hand |
+| `/metrics` for Prometheus | external monitoring only via `/api/status` |
 
-Что из этого в приоритете — в `ROADMAP.md`.
+What's prioritized from this list — in `ROADMAP.md`.

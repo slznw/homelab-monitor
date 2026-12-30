@@ -1,118 +1,131 @@
 # homelab-monitor
 
+[Русский](README_RU.md)
+
 Free, simple, lightweight monitor for homelabs. Runs on GOlang. Plugins support!
 
 [![ci](https://github.com/slznw/homelab-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/slznw/homelab-monitor/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/slznw/homelab-monitor?include_prereleases&sort=semver)](https://github.com/slznw/homelab-monitor/releases)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Мониторинг и управление домашним сервером: один бинарник, встроенный веб-интерфейс, модульная начинка.
-Целевая система — Debian/Ubuntu server.
+Monitoring and control for a home server: one binary, built-in web UI, modular guts.
+Target system — Debian/Ubuntu server.
 
 ```
-бинарник 7 МБ (stripped) · heap 0.5–1.5 МБ · RSS 8–17 МБ (как считать) · 0 внешних зависимостей
+binary 7 MB (stripped) · heap 0.5–1.5 MB · RSS 8–17 MB (how it's counted) · 0 external dependencies
 ```
 
-Heap — это то, что реально занимает приложение; RSS плавает от того, как ОС/контейнер считает
-file-backed страницы бинарника. В `docker stats` тот же процесс — ~6 MiB.
+Heap is what the app actually occupies; RSS fluctuates depending on how the OS/container counts
+file-backed pages of the binary. In `docker stats` the same process shows ~6 MiB.
 
-## Что уже есть
+<img width="1917" height="909" alt="image" src="https://github.com/user-attachments/assets/7128c225-6b4e-4bf5-96c2-871fb4fa6783" />
 
-- **Dashboard** — CPU, RAM, swap, диск, сеть, load, uptime с `/proc`, обновление каждые 2 с;
-  в карточке System — sparkline CPU/RAM за 5 минут или час (голый SVG, без библиотек).
-- **Modules** — список модулей, состояние, enable/disable/restart, панель модуля прямо в карточке.
-- **Settings** — правка `config.json` из UI с валидацией и hot-apply.
-- **Logs** — кольцевой буфер в памяти + SSE-стрим, фильтр по уровню, ничего не пишется на диск.
-- **systemd** — список сервисов, управление только для явно разрешённых юнитов.
-- **Storage** — RAID (mdstat), ZFS и Btrfs, только чтение: статус, деградация, resync.
-- **Alerts** — правила на метрики и события (`modules.alerts.rules`), доставка в generic webhook / ntfy / Telegram, дедупликация и ретраи.
-- **Prometheus** — `GET /metrics`: ядро + метрики модулей (`homelab_system_cpu_percent`, …), под тем же токеном, если включён `-token-file`.
 
-Модули двух видов:
+## What's already here
 
-| вид | как добавить | цена |
+- **Dashboard** — CPU, RAM, swap, disk, net, load, uptime from `/proc`, refreshed every 2 s;
+  the System card has CPU/RAM sparklines for 5 minutes or an hour (bare SVG, no libraries).
+- **Modules** — module list, state, enable/disable/restart, module panel right inside the card.
+  <img width="1919" height="912" alt="image" src="https://github.com/user-attachments/assets/1ddd7e4a-f6a3-4038-af36-f8d57fde65d1" />
+
+- **Settings** — editing `config.json` from the UI with validation and hot-apply.
+  <img width="1919" height="909" alt="image" src="https://github.com/user-attachments/assets/009824b2-e53a-4274-be14-f25213421bbc" />
+
+- **Logs** — in-memory ring buffer + SSE stream, level filter, nothing is written to disk.
+  <img width="1918" height="913" alt="image" src="https://github.com/user-attachments/assets/3076d9ab-a7cd-47cc-bd2c-18d7937cb61f" />
+
+- **systemd** — service list, control only for explicitly allowed units.
+  <img width="1919" height="912" alt="image" src="https://github.com/user-attachments/assets/f3523458-372b-4245-a32e-652e436ab36d" />
+
+- **Storage** — RAID (mdstat), ZFS and Btrfs, read-only: status, degradation, resync.
+- **Alerts** — rules on metrics and events (`modules.alerts.rules`), delivery to generic webhook / ntfy / Telegram, dedup and retries.
+- **Prometheus** — `GET /metrics`: core + module metrics (`homelab_system_cpu_percent`, …), behind the same token if `-token-file` is set.
+
+Two kinds of modules:
+
+| kind | how to add | cost |
 |---|---|---|
-| встроенный | пакет в `internal/modules/...` + blank import | 0 |
-| плагин `.so` | файл в `plugins_dir`, подхват на лету | копия runtime в памяти |
+| built-in | package in `internal/modules/...` + blank import | 0 |
+| `.so` plugin | file in `plugins_dir`, picked up on the fly | a copy of the runtime in memory |
 
-## Быстрый старт в Docker (тест)
+## Quick start in Docker (test)
 
 ```bash
 docker compose up --build          # http://localhost:7777
 ```
 
-Образ собирается в два этапа: `golang:1.27-bookworm` (cgo + reference-плагин `echo.so`
-тем же toolchain'ом) → `debian:bookworm-slim`, non-root, конфиг из `deploy/config.docker.json`.
-Внутри контейнера модуль `system` работает (`/proc` общий), `systemd` выключен — pid 1 там
-не systemd, управлять нечем.
+The image is built in two stages: `golang:1.27-bookworm` (cgo + reference plugin `echo.so`
+with the same toolchain) → `debian:bookworm-slim`, non-root, config from `deploy/config.docker.json`.
+Inside the container the `system` module works (`/proc` is shared), `systemd` is off — pid 1 there
+is not systemd, there is nothing to control.
 
-## Сборка напрямую
+## Building directly
 
-Клонируем и собираем на самой машине (Debian/Ubuntu), нужен `golang` >= 1.22 и `build-essential`:
+Clone and build on the target machine itself (Debian/Ubuntu), you need `golang` >= 1.22 and `build-essential`:
 
 ```bash
 sudo apt install -y golang build-essential
 git clone https://github.com/slznw/homelab-monitor.git
 cd homelab-monitor
-make build        # bin/homelab-monitor, cgo включён: нужен для плагинов
-make plugins      # plugins/echo.so, пример
+make build        # bin/homelab-monitor, cgo enabled: required for plugins
+make plugins      # plugins/echo.so, example
 ```
 
-Запуск:
+Run:
 
 ```bash
 ./bin/homelab-monitor -config config.json
 # http://<host>:7777
 ```
 
-При первом старте `config.json` создаётся сам, с включёнными `system` и `systemd` (только чтение).
+On first start `config.json` is created automatically, with `system` and `systemd` enabled (read-only).
 
-## Структура
+## Layout
 
 ```
-cmd/homelab-monitor/    main: флаги, сигналы, http.Server
-internal/config/        config.json: загрузка, валидация, атомарная запись, watch
-internal/logbuf/        кольцевой лог + подписчики SSE
-internal/hub/           реестр модулей, lifecycle, плагины
-internal/web/           HTTP API + встроенный UI (go:embed)
-internal/modules/       встроенные модули: alerts, system, storage, systemd
-pkg/api/                контракт модуля (единственный импорт для сторонних модулей)
-examples/echo-module/   референсный плагин, отдельный go.mod
+cmd/homelab-monitor/    main: flags, signals, http.Server
+internal/config/        config.json: load, validate, atomic write, watch
+internal/logbuf/        ring log + SSE subscribers
+internal/hub/           module registry, lifecycle, plugins
+internal/web/           HTTP API + embedded UI (go:embed)
+internal/modules/       built-in modules: alerts, system, storage, systemd
+pkg/api/                module contract (the only import for third-party modules)
+examples/echo-module/   reference plugin, separate go.mod
 docs/                   DEPLOY.md, CONFIG.md, MODULES.md
 ```
 
 ## API
 
-| метод | путь | что делает |
+| method | path | what it does |
 |---|---|---|
-| GET | `/api/status` | версия, uptime, listen, heap/sys, счётчик модулей |
-| GET | `/api/modules` | список модулей с состоянием |
-| POST | `/api/modules/{name}/enable\|disable\|restart` | управление модулем |
-| GET | `/api/widgets` | карточки dashboard от запущенных модулей |
-| GET | `/api/logs?limit=N` | последние записи лога |
-| GET | `/api/logs/stream` | SSE-поток лога |
-| GET/PUT | `/api/config` | чтение/запись конфига |
-| ANY | `/api/mod/{name}/{path}` | роут самого модуля |
-| POST | `/api/login` | обмен токена на HttpOnly cookie (когда включён `-token-file`) |
-| POST | `/api/logout` | сброс cookie |
-| GET | `/metrics` | Prometheus-формат: ядро + метрики модулей |
+| GET | `/api/status` | version, uptime, listen, heap/sys, module counter |
+| GET | `/api/modules` | module list with state |
+| POST | `/api/modules/{name}/enable\|disable\|restart` | module control |
+| GET | `/api/widgets` | dashboard cards from running modules |
+| GET | `/api/logs?limit=N` | latest log entries |
+| GET | `/api/logs/stream` | SSE log stream |
+| GET/PUT | `/api/config` | read/write config |
+| ANY | `/api/mod/{name}/{path}` | the module's own route |
+| POST | `/api/login` | exchange token for an HttpOnly cookie (when `-token-file` is set) |
+| POST | `/api/logout` | clear the cookie |
+| GET | `/metrics` | Prometheus format: core + module metrics |
 
-## Безопасность
+## Security
 
-По умолчанию аутентификации нет — LAN-only. Наружу не выставлять, либо включить аутентификацию
-и TLS флагами `-token-file`, `-tls-cert`/`-tls-key`, либо ставить reverse-proxy с TLS и basic-auth
-перед ним. Подробности и харденинг systemd-юнита — в [docs/DEPLOY.md](docs/DEPLOY.md).
+No authentication by default — LAN-only. Don't expose it to the internet, or enable authentication
+and TLS with the `-token-file`, `-tls-cert`/`-tls-key` flags, or put a reverse-proxy with TLS and basic-auth
+in front. Details and systemd unit hardening — in [docs/DEPLOY.md](docs/DEPLOY.md).
 
-## Документация
+## Documentation
 
-- [docs/DEPLOY.md](docs/DEPLOY.md) — развёртывание на Debian/Ubuntu, юнит, права на systemctl, reverse-proxy.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — как устроен код: слои, карта файлов, потоки данных, локи, отказы.
-- [docs/API.md](docs/API.md) — все эндпоинты с примерами JSON и curl.
-- [docs/OPERATIONS.md](docs/OPERATIONS.md) — эксплуатация и runbook: симптом → причина → лечение.
-- [docs/CONFIG.md](docs/CONFIG.md) — все ключи конфига и семантика hot-reload.
-- [docs/MODULES.md](docs/MODULES.md) — как писать модули (каркас есть, полный гайд — TODO).
-- [docs/ROADMAP.md](docs/ROADMAP.md) — что предлагаю добавить дальше, с ценой и рисками.
+- [docs/DEPLOY.md](docs/DEPLOY.md) — deployment on Debian/Ubuntu, unit, systemctl permissions, reverse-proxy.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the code works: layers, file map, data flows, locks, failures.
+- [docs/API.md](docs/API.md) — all endpoints with JSON and curl examples.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md) — operations and runbook: symptom → cause → cure.
+- [docs/CONFIG.md](docs/CONFIG.md) — all config keys and hot-reload semantics.
+- [docs/MODULES.md](docs/MODULES.md) — how to write modules (skeleton is there, full guide is a TODO).
+- [docs/ROADMAP.md](docs/ROADMAP.md) — what I propose to add next, with cost and risks.
 
-## Лицензия
+## License
 
 [MIT](LICENSE).

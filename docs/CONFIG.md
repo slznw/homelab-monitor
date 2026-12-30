@@ -1,9 +1,11 @@
-# Конфиг
+# Config
 
-Один файл, JSON. Путь задаётся флагом `-config`, по умолчанию `config.json` рядом с CWD.
-Если файла нет — создаётся с дефолтами.
+[Русский](CONFIG_RU.md)
 
-## Схема
+One file, JSON. The path is set by the `-config` flag, default `config.json` next to CWD.
+If the file doesn't exist, it's created with defaults.
+
+## Schema
 
 ```json
 {
@@ -29,49 +31,57 @@
 }
 ```
 
-| ключ | тип | дефолт | смысл |
+| key | type | default | meaning |
 |---|---|---|---|
-| `listen` | string | `0.0.0.0:7777` | адрес HTTP. Меняется только рестартом |
-| `plugins_dir` | string | `plugins` | каталог `.so`. Меняется только рестартом |
-| `log_buffer` | int | `500` | размер кольцевого лога, клампится в 50..10000. Применяется рестартом |
-| `modules` | object | см. ниже | по ключу = имя модуля |
+| `listen` | string | `0.0.0.0:7777` | HTTP address. Only changes on restart |
+| `plugins_dir` | string | `plugins` | `.so` directory. Only changes on restart |
+| `log_buffer` | int | `500` | ring log size, clamped to 50..10000. Applied on restart |
+| `modules` | object | see below | keyed by module name |
 
-`modules.<name>.enabled` — вкл/выкл модуля. Отсутствие записи = модуль выключен.
-`modules.<name>.settings` — плоский map string→string, схему целиком определяет модуль.
-`modules.<name>.rules` — типизированный список правил алертов (пока читает только модуль `alerts`).
-Изменение `rules` перезапускает модуль так же, как изменение `settings`.
-Для модулей, реализующих `api.Schema` (`alerts`, `systemd`, `docker`, `smart`), значения `settings`
-валидируются ядром на `PUT /api/config` по типам и `options`; в UI их удобнее править формой
-(кнопка `settings` в карточке модуля), JSON-редактор остаётся для advanced.
+`modules.<name>.enabled` — module on/off. A missing entry = module disabled.
+`modules.<name>.settings` — flat string→string map, the module defines the whole schema.
+`modules.<name>.rules` — typed list of alert rules (currently only the `alerts` module reads it).
+Changing `rules` restarts the module just like changing `settings` does.
+For modules implementing `api.Schema` (`alerts`, `systemd`, `docker`, `smart`), `settings` values
+are validated by the core on `PUT /api/config` against types and `options`; in the UI it's easier to edit them with a form
+(the `settings` button in the module card), the JSON editor remains for advanced use.
 
-## Семантика hot-reload
+## Hot-reload semantics
 
-Файл опрашивается каждые 2 секунды по mtime+size.
+The file is polled every 2 seconds by mtime+size.
 
-| изменение | что происходит |
+| change | what happens |
 |---|---|
-| `modules.X.enabled` | модуль запускается/останавливается сразу |
-| `modules.X.settings` | модуль перезапускается (stop → init → start) |
-| `listen`, `plugins_dir`, `log_buffer` | применяются только после рестарта процесса |
-| битый JSON | изменение отклоняется, ошибка уходит в лог, работает прошлый конфиг, повторно об ошибке не спамит |
-| новый `.so` в `plugins_dir` | подхватывается при следующем apply (то есть при любом изменении конфига или вручную через enable/restart) |
-| удалённый `.so` | модуль останавливается и исчезает из списка (сам код из памяти не выгружается — Go так не умеет) |
+| `modules.X.enabled` | module starts/stops immediately |
+| `modules.X.settings` | module restarts (stop → init → start) |
+| `listen`, `plugins_dir`, `log_buffer` | applied only after a process restart |
+| broken JSON | the change is rejected, error goes to the log, the previous config keeps working, no repeated spam |
+| new `.so` in `plugins_dir` | picked up on the next apply (i.e. on any config change or manually via enable/restart) |
+| removed `.so` | module stops and disappears from the list (the code itself is not unloaded from memory — Go can't do that) |
 
-Запись из UI (`PUT /api/config`) делает атомарную замену: temp-файл в том же каталоге + rename.
-Ошибка записи — конфиг в памяти не меняется.
+A write from the UI (`PUT /api/config`) does an atomic replace: temp file in the same directory + rename.
+A write error — the in-memory config stays unchanged.
 
-## Настройки встроенных модулей
+## Built-in module settings
 
 ### system
 
-Настроек нет. Читает `/proc/stat`, `/proc/meminfo`, `/proc/net/dev`, `/proc/loadavg`,
+No settings. Reads `/proc/stat`, `/proc/meminfo`, `/proc/net/dev`, `/proc/loadavg`,
 `/proc/uptime`, `statfs("/")`.
 
-Отдаёт:
+Exposes:
 
-- `GET /api/mod/system/snapshot` — JSON со всеми цифрами;
-- `GET /api/mod/system/history?window=5m|1h` — кольца истории метрик (150 точек, ~15 КБ памяти);
-- `GET /api/mod/system/panel` — HTML-фрагмент для карточки модуля.
+- `GET /api/mod/system/snapshot` — JSON with all the numbers;
+- `GET /api/mod/system/history?window=5m|1h` — metric history rings (150 points, ~15 KB of memory);
+- `GET /api/mod/system/panel` — HTML fragment for the module card.
+
+### storage
+
+No settings. Read-only: `/proc/mdstat`, `zpool list -H -o name,health,capacity`
+and `zpool status -x`, `btrfs filesystem show` (CLI utilities are queried only if present in `PATH`).
+
+- `GET /api/mod/storage/status` — JSON: `md`, `zfs`, `zfs_warn`, `btrfs`, `errors`;
+- `GET /api/mod/storage/panel` — HTML fragment.
 
 ### storage
 
@@ -83,63 +93,63 @@
 
 ### systemd
 
-| ключ | дефолт | смысл |
+| key | default | meaning |
 |---|---|---|
-| `allow_control` | `false` | разрешить start/stop/restart |
-| `units` | `""` | allowlist через запятую: `nginx.service,ssh.service`. Пусто = управлять нельзя ничем |
+| `allow_control` | `false` | allow start/stop/restart |
+| `units` | `""` | comma-separated allowlist: `nginx.service,ssh.service`. Empty = nothing can be controlled |
 
-Управление разрешено только если `allow_control=true` **и** юнит есть в `units`.
-Чтение списка прав не требует.
+Control is allowed only if `allow_control=true` **and** the unit is in `units`.
+Reading the list requires no rights.
 
-`GET /api/mod/systemd/units` — список сервисов, `POST /api/mod/systemd/action`
-с телом `{"unit":"nginx.service","action":"restart"}`.
+`GET /api/mod/systemd/units` — service list, `POST /api/mod/systemd/action`
+with body `{"unit":"nginx.service","action":"restart"}`.
 
 ### alerts
 
-| ключ | дефолт | смысл |
+| key | default | meaning |
 |---|---|---|
-| `webhook_url` | `""` | generic webhook: POST JSON (см. `docs/API.md`) |
-| `ntfy_url` | `""` | URL топика ntfy, например `https://ntfy.sh/homelab-alerts`; тело — текст уведомления |
-| `telegram_token` | `""` | токен бота Telegram Bot API |
-| `telegram_chat_id` | `""` | chat_id получателя; нужен вместе с токеном |
-| `telegram_api` | `https://api.telegram.org` | базовый URL Bot API (для своего Bot API server / тестов) |
-| `repeat_after` | `30m` | окно дедупликации: одно и то же не чаще раза в `repeat_after`; пока условие держится — повтор раз в окно |
+| `webhook_url` | `""` | generic webhook: POST JSON (see `docs/API.md`) |
+| `ntfy_url` | `""` | ntfy topic URL, e.g. `https://ntfy.sh/homelab-alerts`; body — notification text |
+| `telegram_token` | `""` | Telegram Bot API token |
+| `telegram_chat_id` | `""` | recipient chat_id; required together with the token |
+| `telegram_api` | `https://api.telegram.org` | base URL of the Bot API (for your own Bot API server / tests) |
+| `repeat_after` | `30m` | dedup window: the same alert at most once per `repeat_after`; while the condition holds — repeated once per window |
 
-Каналы можно комбинировать: пустое поле = канал выключен. Ни одного канала = алерты считаются, но ничего не отправляют (в панели будет `last error: no delivery channels configured`).
+Channels can be combined: an empty field = that channel is off. No channels at all = alerts are evaluated but nothing is sent (the panel will show `last error: no delivery channels configured`).
 
-Правила — `modules.alerts.rules`, массив:
+Rules — `modules.alerts.rules`, an array:
 
-| поле | смысл |
+| field | meaning |
 |---|---|
-| `metric` | имя метрики из снимка ядра: `<module>.<key>`, например `system.disk_used_pct`, `storage.md_degraded`, `systemd.units_failed` |
+| `metric` | metric name from the core snapshot: `<module>.<key>`, e.g. `system.disk_used_pct`, `storage.md_degraded`, `systemd.units_failed` |
 | `op` | `>` `>=` `<` `<=` `==` `!=` |
-| `value` | порог |
-| `for` | сколько условие должно держаться до срабатывания (`0s`, `1m`, `10m`); по умолчанию `0s` |
-| `event` | альтернатива метрике: событие ядра. Сейчас есть `module_error` (модуль не смог стартовать/упал) |
+| `value` | threshold |
+| `for` | how long the condition must hold before firing (`0s`, `1m`, `10m`); default `0s` |
+| `event` | alternative to a metric: a core event. Currently `module_error` (module failed to start/crashed) |
 
-Метрики публикуют модули, реализующие опциональный `api.Metrics`:
+Metrics are published by modules implementing the optional `api.Metrics`:
 `system.*` (cpu_percent, mem_used_pct, disk_used_pct, load1, …), `storage.*` (md_arrays, md_degraded, zfs_pools, zfs_unhealthy, btrfs_fs),
-`systemd.*` (units_total, units_active, units_failed), `echo.pings` у плагина-примера.
-Снимок собирается ядром не чаще раза в 5 с, `alerts` опрашивает его каждые 5 с.
+`systemd.*` (units_total, units_active, units_failed), `echo.pings` in the example plugin.
+The snapshot is collected by the core at most once per 5 s, `alerts` polls it every 5 s.
 
-Доставка: при срабатывании — POST без ожидания ответа (`alerts` не блокирует опрос), ретраи с backoff (4 попытки: 0.5s → 1s → 2s → fail), ошибки доставки видны в логе и в панели модуля. Условие с `for` считается сброшенным, если метрика пропала (модуль остановлен) или условие перестало держаться.
+Delivery: on firing — a POST without waiting for the response (`alerts` doesn't block the poll), retries with backoff (4 attempts: 0.5s → 1s → 2s → fail), delivery errors are visible in the log and in the module panel. A condition with `for` is considered reset if the metric disappeared (module stopped) or the condition stopped holding.
 
-Роуты: `GET /api/mod/alerts/status` — правила + состояние (`ok | pending | firing | armed | invalid`), `POST /api/mod/alerts/test` — отправить тестовое уведомление во все настроенные каналы, `GET /api/mod/alerts/panel` — HTML.
+Routes: `GET /api/mod/alerts/status` — rules + state (`ok | pending | firing | armed | invalid`), `POST /api/mod/alerts/test` — send a test notification to all configured channels, `GET /api/mod/alerts/panel` — HTML.
 
-## Флаги командной строки
+## Command-line flags
 
-| флаг | смысл |
+| flag | meaning |
 |---|---|
-| `-config <path>` | путь к конфигу (по умолчанию `config.json`) |
-| `-listen <addr>` | переопределить `listen` на этот запуск, без записи в файл |
-| `-plugins <dir>` | переопределить `plugins_dir` на этот запуск |
-| `-token-file <path>` | включить auth на `/api/*`: токен = одна строка из файла (см. `docs/API.md`) |
-| `-tls-cert <path>` | TLS-сертификат (PEM); включается только вместе с `-tls-key` |
-| `-tls-key <path>` | TLS-ключ (PEM); включается только вместе с `-tls-cert` |
-| `-version` | напечатать версию и выйти |
+| `-config <path>` | config path (default `config.json`) |
+| `-listen <addr>` | override `listen` for this run, without writing to the file |
+| `-plugins <dir>` | override `plugins_dir` for this run |
+| `-token-file <path>` | enable auth on `/api/*`: token = one line from the file (see `docs/API.md`) |
+| `-tls-cert <path>` | TLS certificate (PEM); only enabled together with `-tls-key` |
+| `-tls-key <path>` | TLS key (PEM); only enabled together with `-tls-cert` |
+| `-version` | print version and exit |
 
-## Логи
+## Logs
 
-Ничего не пишется на диск: кольцевой буфер в памяти (`log_buffer` записей) + дублирование
-в stderr, откуда его забирает journald. Страница Logs читает `/api/logs/stream` (SSE).
-Медленный подписчик не тормозит логгер — записи для него дропаются.
+Nothing is written to disk: an in-memory ring buffer (`log_buffer` entries) + duplication
+to stderr, from where journald picks it up. The Logs page reads `/api/logs/stream` (SSE).
+A slow subscriber doesn't slow the logger — entries for it are dropped.

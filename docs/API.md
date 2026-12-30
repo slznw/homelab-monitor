@@ -1,41 +1,43 @@
 # HTTP API
 
-Всё, что умеет сервер.
+[Русский](API_RU.md)
 
-Базовый формат ошибок — всегда JSON:
+Everything the server can do.
+
+The base error format is always JSON:
 
 ```json
 {"error": "unknown module \"foo\""}
 ```
 
-Коды: `400` — плохой запрос/входные данные, `403` — запрещено настройками/CSRF,
-`404` — нет модуля/роута, `405` — не тот метод, `401` — нет/неверные креды (если включён `-token-file`),
-`500`/`502` — сбой внутри.
+Codes: `400` — bad request/input, `403` — forbidden by settings/CSRF,
+`404` — no such module/route, `405` — wrong method, `401` — missing/invalid credentials (if `-token-file` is set),
+`500`/`502` — internal failure.
 
 ---
 
-## Аутентификация
+## Authentication
 
-По умолчанию выключена (LAN-only). Включается флагом `-token-file <path>`: токен — одна строка
-в файле (лучше `chmod 600`). Когда включена, все `/api/*` требуют одно из двух:
+Disabled by default (LAN-only). Enabled with the `-token-file <path>` flag: the token is one line
+in the file (better `chmod 600`). When enabled, all `/api/*` require one of two:
 
-- `Authorization: Bearer <token>` — для скриптов и curl;
-- cookie `hl_session` (`HttpOnly`, `SameSite=Strict`, `Secure` под TLS/`X-Forwarded-Proto: https`),
-  которую выдаёт `POST /api/login` с телом `{"token":"..."}`. Значение cookie — HMAC от токена,
-  сам токен в браузере не лежит.
+- `Authorization: Bearer <token>` — for scripts and curl;
+- cookie `hl_session` (`HttpOnly`, `SameSite=Strict`, `Secure` under TLS/`X-Forwarded-Proto: https`),
+  issued by `POST /api/login` with body `{"token":"..."}`. The cookie value is an HMAC of the token,
+  the token itself never sits in the browser.
 
-Без кредов — `401 {"error":"unauthorized"}` + `WWW-Authenticate: Bearer`. Исключения: `/api/login`,
-`/api/logout` и статика UI (`/`, `/app.js`, `/style.css`) — форма логина должна грузиться.
+Without credentials — `401 {"error":"unauthorized"}` + `WWW-Authenticate: Bearer`. Exceptions: `/api/login`,
+`/api/logout` and UI static files (`/`, `/app.js`, `/style.css`) — the login form has to load.
 
-CSRF: при аутентификации cookie небезопасные методы (`POST`/`PUT`/`DELETE`/`PATCH`) требуют
-`Origin` (или `Referer`) с тем же `Host`, иначе `403 {"error":"cross-origin request rejected"}`.
-Запросы с `Authorization: Bearer` этой проверке не подвержены.
+CSRF: with cookie auth, unsafe methods (`POST`/`PUT`/`DELETE`/`PATCH`) require
+`Origin` (or `Referer`) with the same `Host`, otherwise `403 {"error":"cross-origin request rejected"}`.
+Requests with `Authorization: Bearer` are not subject to this check.
 
 ```bash
 # bearer
 curl -s -H 'Authorization: Bearer <token>' localhost:7777/api/status | jq
 
-# cookie-сессия
+# cookie session
 curl -s -c jar -X POST localhost:7777/api/login -H 'Content-Type: application/json' -d '{"token":"<token>"}'
 curl -s -b jar localhost:7777/api/status | jq
 curl -s -b jar -X POST -H 'Origin: http://localhost:7777' localhost:7777/api/modules/system/restart
@@ -63,7 +65,7 @@ curl -s localhost:7777/api/status | jq
 }
 ```
 
-`mem.heap_alloc` — то, что реально занято приложением (не RSS). `auth` — `true`, когда задан `-token-file`.
+`mem.heap_alloc` — what the app actually occupies (not RSS). `auth` — `true` when `-token-file` is set.
 
 ---
 
@@ -96,10 +98,10 @@ curl -s localhost:7777/api/modules | jq
 ]
 ```
 
-- `source`: `builtin` либо `plugin:<файл>`.
+- `source`: `builtin` or `plugin:<file>`.
 - `state`: `running` | `stopped` | `error`.
-- `message` появляется только когда есть что сказать (ошибка, сообщение модуля).
-- `has_panel`: есть ли роут `panel` (иначе кнопка «panel» в UI не рисуется).
+- `message` appears only when there is something to say (an error, a module message).
+- `has_panel`: whether a `panel` route exists (otherwise the "panel" button is not drawn in the UI).
 
 ---
 
@@ -112,8 +114,8 @@ curl -sX POST localhost:7777/api/modules/systemd/enable
 # {"ok":true}
 ```
 
-`enable`/`disable` **пишут `config.json`** (то же, что правка файла руками).
-`restart` конфиг не трогает, просто stop → start.
+`enable`/`disable` **write `config.json`** (same as editing the file by hand).
+`restart` doesn't touch the config, just stop → start.
 
 ---
 
@@ -139,9 +141,9 @@ curl -s localhost:7777/api/widgets | jq
 ]
 ```
 
-`hint` — `ok` | `warn` | `crit` | отсутствует. В UI это цвет значения.
+`hint` — `ok` | `warn` | `crit` | absent. In the UI this is the value color.
 
-Виджет, который не уложился в 3 секунды, в ответ не попадает (не ошибка, просто нет карточки).
+A widget that didn't finish within 3 seconds doesn't make it into the response (not an error, just no card).
 
 ---
 
@@ -160,8 +162,8 @@ curl -s 'localhost:7777/api/logs?limit=3' | jq
 ]
 ```
 
-`limit` по умолчанию 200, больше размера кольца не отдаст. `fields` появляется, если модуль
-передал пары ключ-значение в логгер.
+`limit` defaults to 200, never returns more than the ring size. `fields` appears if the module
+passed key-value pairs to the logger.
 
 ---
 
@@ -178,16 +180,16 @@ data: {"seq":14,"time":"...","level":"info","module":"system","message":"sampler
 
 ```
 
-- при подключении реплеится последние 100 записей;
-- `: ping` каждые 20 секунд — keep-alive;
-- заголовки `Cache-Control: no-cache`, `X-Accel-Buffering: no`;
-- фильтрация по уровню — на клиенте (всё равно всё приходит).
+- on connect, the last 100 entries are replayed;
+- `: ping` every 20 seconds — keep-alive;
+- headers `Cache-Control: no-cache`, `X-Accel-Buffering: no`;
+- level filtering is on the client (everything arrives anyway).
 
 ---
 
 ## GET /api/config
 
-Текущий конфиг целиком (с учётом `-listen`/`-plugins` оверрайдов этого запуска).
+The current config in full (including `-listen`/`-plugins` overrides for this run).
 
 ## PUT /api/config
 
@@ -197,17 +199,17 @@ curl -sX PUT localhost:7777/api/config \
   --data @config.json
 ```
 
-- тело ≤ 1 МиБ, неизвестные ключи **отклоняются** (`DisallowUnknownFields`) — опечатка в ключе
-  даст 400, а не тихо проигнорируется;
-- конфиг нормализуется (клэмпы) и пишется атомарно;
-- ответ — сохранённый конфиг;
-- применение: `listen`/`plugins_dir`/`log_buffer` требуют рестарта, остальное — сразу.
+- body ≤ 1 MiB, unknown keys are **rejected** (`DisallowUnknownFields`) — a typo in a key
+  gives 400 instead of being silently ignored;
+- the config is normalized (clamps) and written atomically;
+- the response is the saved config;
+- application: `listen`/`plugins_dir`/`log_buffer` require a restart, everything else takes effect immediately.
 
 ---
 
 ## /api/mod/{name}/{path}
 
-Прозрачная передача в модуль. Доступно только пока модуль `running`.
+Transparent pass-through to the module. Available only while the module is `running`.
 
 ### system
 
@@ -229,10 +231,10 @@ curl -s localhost:7777/api/mod/system/snapshot | jq
 }
 ```
 
-Все размеры — байты, `*_rate` — байты в секунду, `load` — три значения loadavg.
+All sizes are bytes, `*_rate` is bytes per second, `load` is the three loadavg values.
 
 ```bash
-curl -s localhost:7777/api/mod/system/panel    # HTML-фрагмент для UI
+curl -s localhost:7777/api/mod/system/panel    # HTML fragment for the UI
 ```
 
 ### systemd
@@ -248,9 +250,9 @@ curl -s localhost:7777/api/mod/systemd/units | jq '.[0:3]'
 ]
 ```
 
-Список кэшируется на 10 секунд.
+The list is cached for 10 seconds.
 
-Действие:
+Action:
 
 ```bash
 curl -sX POST localhost:7777/api/mod/systemd/action \
@@ -259,10 +261,10 @@ curl -sX POST localhost:7777/api/mod/systemd/action \
 # {"ok":true,"output":""}
 ```
 
-Проверки по порядку: `allow_control` (403) → юнит в allowlist (403) → имя по regex (400) →
-`action` ∈ {start,stop,restart} (400). Ошибка `systemctl` → 502 с полем `output`.
+Checks in order: `allow_control` (403) → unit in allowlist (403) → name matches regex (400) →
+`action` ∈ {start,stop,restart} (400). `systemctl` failure → 502 with an `output` field.
 
-### system — история метрик
+### system — metric history
 
 ```bash
 curl -s 'localhost:7777/api/mod/system/history?window=5m' | jq '.step_sec, (.points | length)'
@@ -281,12 +283,12 @@ curl -s 'localhost:7777/api/mod/system/history?window=5m' | jq '.step_sec, (.poi
 }
 ```
 
-| окно | точки | шаг |
+| window | points | step |
 |---|---|---|
-| `5m` (по умолчанию) | до 150 сырых сэмплов | 2 с |
-| `1h` | до 150 усреднённых бакетов по 12 сэмплов | 24 с |
+| `5m` (default) | up to 150 raw samples | 2 s |
+| `1h` | up to 150 averaged buckets of 12 samples | 24 s |
 
-Другое значение `window` → 400. Кольца живут в памяти модуля (~15 КБ), на диск ничего не пишется.
+Any other `window` value → 400. The rings live in the module's memory (~15 KB), nothing is written to disk.
 
 ### storage (RAID / ZFS / Btrfs, read-only)
 
@@ -310,9 +312,9 @@ curl -s localhost:7777/api/mod/storage/status | jq
 }
 ```
 
-`status` у MD: `ok | degraded | resyncing | inactive`. `zfs_warn` — вывод `zpool status -x`,
-когда пул не здоров. `zpool`/`btrfs` опрашиваются только если бинарник есть в `PATH`;
-`/proc/mdstat` читается всегда. Кэш — 10 с.
+`status` for MD: `ok | degraded | resyncing | inactive`. `zfs_warn` is the output of `zpool status -x`
+when a pool is unhealthy. `zpool`/`btrfs` are queried only if the binary is in `PATH`;
+`/proc/mdstat` is always read. Cache — 10 s.
 
 ### alerts
 
@@ -342,18 +344,18 @@ curl -s localhost:7777/api/mod/alerts/status | jq
 }
 ```
 
-`firing` — условие сработало (после удержания `for`), `pending_since` — когда условие начало держаться.
-Для `event`-правил `firing` всегда `false`, в панели состояние `armed`.
+`firing` — the condition triggered (after holding for `for`), `pending_since` — when the condition started holding.
+For `event` rules `firing` is always `false`, in the panel the state is `armed`.
 
-Тест доставки:
+Delivery test:
 
 ```bash
 curl -sX POST localhost:7777/api/mod/alerts/test | jq
 # {"channels":["webhook"],"ok":true}
-# 400, если ни один канал не настроен
+# 400 if no channel is configured
 ```
 
-Payload generic webhook (POST, `Content-Type: application/json`):
+Generic webhook payload (POST, `Content-Type: application/json`):
 
 ```json
 {
@@ -368,13 +370,13 @@ Payload generic webhook (POST, `Content-Type: application/json`):
 }
 ```
 
-`kind`: `metric | event | test`. Для `event` — `subject` = имя модуля, `detail` = текст ошибки, `rule.event` = `module_error`.
-ntfy получает POST на `ntfy_url` с телом `message` (`text/plain`, заголовок `Title: homelab-monitor`).
-Telegram — POST `<telegram_api>/bot<token>/sendMessage` с `{chat_id, text, disable_web_page_preview}`.
+`kind`: `metric | event | test`. For `event` — `subject` = module name, `detail` = error text, `rule.event` = `module_error`.
+ntfy receives a POST to `ntfy_url` with the `message` as body (`text/plain`, header `Title: homelab-monitor`).
+Telegram — POST `<telegram_api>/bot<token>/sendMessage` with `{chat_id, text, disable_web_page_preview}`.
 
-Ретраи: 4 попытки на канал (0.5s, 1s, 2s паузы), ошибка после последней пишется в лог (`delivery failed`) и в `last_error`.
+Retries: 4 attempts per channel (0.5s, 1s, 2s pauses), an error after the last one is written to the log (`delivery failed`) and to `last_error`.
 
-### echo (референсный плагин)
+### echo (reference plugin)
 
 ```bash
 curl -s localhost:7777/api/mod/echo/ping
@@ -385,7 +387,7 @@ curl -s localhost:7777/api/mod/echo/ping
 
 ## GET /api/modules/{name}/schema
 
-Описание настроек модуля для UI-формы (модуль реализует опциональный `api.Schema`):
+Description of a module's settings for the UI form (the module implements the optional `api.Schema`):
 
 ```bash
 curl -s localhost:7777/api/modules/alerts/schema | jq
@@ -400,20 +402,20 @@ curl -s localhost:7777/api/modules/alerts/schema | jq
 ]
 ```
 
-`type`: `string | bool | int | duration | list | secret`; `options` (если задан) — фиксированный выбор.
-404 — модуля нет или он не реализует `Schema`. В `GET /api/modules` признак — `has_schema: true`.
+`type`: `string | bool | int | duration | list | secret`; `options` (if present) — a fixed choice.
+404 — no such module or it doesn't implement `Schema`. In `GET /api/modules` the marker is `has_schema: true`.
 
-`PUT /api/config` валидирует `modules.<name>.settings` по этой схеме до сохранения: типы и `options` известных
-полей обязательны, пустое значение = «не задано», неизвестные ключи сохраняются как есть.
-Ошибка → `400 {"error":"modules.systemd.settings.allow_control: must be true or false"}`.
+`PUT /api/config` validates `modules.<name>.settings` against this schema before saving: types and `options`
+of known fields are enforced, an empty value means "not set", unknown keys are stored as-is.
+Error → `400 {"error":"modules.systemd.settings.allow_control: must be true or false"}`.
 
 ---
 
 ## GET /metrics (Prometheus)
 
-Текстовый формат Prometheus 0.0.4, `Content-Type: text/plain; version=0.0.4`.
-Если включён `-token-file`, `/metrics` закрыт так же, как `/api/*` (`Authorization: Bearer <token>`
-или cookie; Prometheus умеет `bearer_token_file`). Без `-token-file` — открыт.
+Prometheus 0.0.4 text format, `Content-Type: text/plain; version=0.0.4`.
+If `-token-file` is set, `/metrics` is closed the same way as `/api/*` (`Authorization: Bearer <token>`
+or cookie; Prometheus knows `bearer_token_file`). Without `-token-file` — open.
 
 ```bash
 curl -s -H 'Authorization: Bearer <token>' localhost:7777/metrics
@@ -438,11 +440,11 @@ homelab_system_disk_used_pct 83.5
 homelab_systemd_units_failed 0
 ```
 
-Метрики модулей — тот же снимок, что у `alerts` (`api.Metrics`), ключ `<module>.<key>`
-превращается в `homelab_<module>_<key>` (всё, что не `[a-zA-Z0-9_]`, — в `_`).
-Метрики собираются не чаще раза в 5 секунд (общий кэш снимка).
+Module metrics are the same snapshot as `alerts` sees (`api.Metrics`), the key `<module>.<key>`
+becomes `homelab_<module>_<key>` (everything not matching `[a-zA-Z0-9_]` becomes `_`).
+Metrics are collected at most once per 5 seconds (shared snapshot cache).
 
-Пример scrape-конфига Prometheus:
+Example Prometheus scrape config:
 
 ```yaml
 scrape_configs:
@@ -455,11 +457,11 @@ scrape_configs:
 
 ---
 
-## Проверка «живой ли сервис»
+## "Is the service alive" check
 
 ```bash
 curl -fsS localhost:7777/api/status >/dev/null && echo up
 ```
 
-Отдельного `/healthz` нет. Для systemd-юнита достаточно `Restart=on-failure` — процесс падает
-только при занятом порте или битом конфиге на старте.
+There is no separate `/healthz`. For the systemd unit `Restart=on-failure` is enough — the process only dies
+on a busy port or a broken config at startup.

@@ -1,59 +1,61 @@
-# Предложения по развитию
+# Roadmap proposals
 
-Список того, что стоит добавить, в порядке пользы для домашнего сервера. Без реализации —
-это план, а не обещание. Для каждого пункта: зачем, как, чего это будет стоить.
+[Русский](ROADMAP_RU.md)
 
-## Правила, которые предлагаю не нарушать
+A list of things worth adding, ordered by usefulness for a home server. Nothing here is implemented —
+this is a plan, not a promise. For each item: why, how, and what it will cost.
 
-1. **Ядро остаётся маленьким.** Всё предметное — модулем. Если фича может жить в модуле,
-   она живёт в модуле, даже если это чуть больше кода.
-2. **Новая зависимость — только если без неё нельзя.** Сейчас их ноль, и это главная причина,
-   почему бинарник 7 МБ и стартует за 5 мс. `net/http` умеет unix-сокеты, `os/exec` умеет всё
-   остальное.
-3. **Память — бюджет.** 1 МБ heap — норма, 10 МБ — повод объяснить, зачем.
-4. **UI не обрастает фреймворком.** Пока это 315 строк vanilla JS — грузится мгновенно и не гниёт.
-5. **Опасные действия — через allowlist и выключены по умолчанию.** Как сделано с systemd.
+## Rules I propose not to break
+
+1. **The core stays small.** Everything domain-specific is a module. If a feature can live in a module,
+   it lives in a module, even if that's a bit more code.
+2. **A new dependency only when there's no way around it.** Right now there are zero, and that's the main reason
+   the binary is 7 MB and starts in 5 ms. `net/http` can do unix sockets, `os/exec` can do everything
+   else.
+3. **Memory is a budget.** 1 MB heap is normal, 10 MB is a reason to explain why.
+4. **The UI doesn't grow a framework.** Currently it's 315 lines of vanilla JS — loads instantly and doesn't rot.
+5. **Dangerous actions go through an allowlist and are off by default.** As done with systemd.
 
 ---
 
-## Приоритет 1 — то, что заметно улучшает ежедневное использование
+## Priority 1 — what noticeably improves daily use
 
-### 1.1 История метрик и графики
+### 1.1 Metric history and graphs
 
-**Зачем:** сейчас видно только «сейчас». Вопрос «когда оно так разогналось» без ответа.
-Это первое, чего не хватает на реальной машине.
+**Why:** right now you only see "now". The question "when did it spike like that" is unanswered.
+This is the first thing that's missing on a real machine.
 
-**Как:** в модуле `system` держать кольцо сэмплов (2 с × 5 минут = 150 точек × 8 float =
-~5 КБ). Новый роут `GET /api/mod/system/history?window=5m` отдаёт массив. В карточке —
-sparkline на голом SVG (30 строк JS, без библиотек). Опционально окна `5m/1h` с прореживанием.
+**How:** in the `system` module keep a ring of samples (2 s × 5 minutes = 150 points × 8 floats =
+~5 KB). A new route `GET /api/mod/system/history?window=5m` returns the array. In the card —
+a sparkline in bare SVG (30 lines of JS, no libraries). Optionally `5m/1h` windows with downsampling.
 
-**Цена:** +5–10 КБ памяти, 0 зависимостей. **Риск:** если делать «красиво» — потянет чарт-библиотеку
-и 200 КБ JS; не делать.
+**Cost:** +5–10 KB of memory, 0 dependencies. **Risk:** if done "pretty" — it drags in a chart library
+and 200 KB of JS; don't.
 
-**Статус:** сделано в ветке `dev` — кольца 5m (150×2с) и 1h (150 бакетов по 24с) в `system`,
-`/api/mod/system/history?window=5m|1h`, SVG-sparkline CPU/RAM в карточке System.
+**Status:** done in the `dev` branch — 5m (150×2s) and 1h (150 buckets of 24s) rings in `system`,
+`/api/mod/system/history?window=5m|1h`, SVG sparklines for CPU/RAM in the System card.
 
-### 1.2 Модуль Docker / Podman
+### 1.2 Docker / Podman module
 
-**Зачем:** на домашнем сервере половина сервисов — контейнеры. Список, статус, рестарт,
-последние логи — это то, ради чего открывают панель.
+**Why:** half the services on a home server are containers. List, status, restart,
+recent logs — that's what people open the panel for.
 
-**Как:** HTTP поверх unix-сокета (`http.Client{Transport: &http.Transport{DialContext: ...}}`),
-эндпоинты `/containers/json`, `/containers/{id}/restart`, `/containers/{id}/logs`.
-Свой allowlist контейнеров для действий, список — только чтение. Сокет через настройку
-`docker_host` (по умолчанию `/var/run/docker.sock`).
+**How:** HTTP over a unix socket (`http.Client{Transport: &http.Transport{DialContext: ...}}`),
+endpoints `/containers/json`, `/containers/{id}/restart`, `/containers/{id}/logs`.
+Its own container allowlist for actions, listing is read-only. The socket via the `docker_host`
+setting (default `/var/run/docker.sock`).
 
-**Цена:** модуль ~250 строк, 0 зависимостей. **Риск:** доступ к сокету = фактически root
-на хосте; если сервис не в группе `docker`, нужно продумать права (rootless podman проще).
+**Cost:** module ~250 lines, 0 dependencies. **Risk:** socket access = effectively root
+on the host; if the service isn't in the `docker` group, the permissions need thought (rootless podman is simpler).
 
-### 1.3 Алерты и уведомления
+### 1.3 Alerts and notifications
 
-**Зачем:** «диск 96%», «сервис упал», «контейнер рестартится третий раз» — узнавать надо
-не открывая браузер.
+**Why:** "disk 96%", "service down", "container restarted for the third time" — you should learn about it
+without opening a browser.
 
-**Как:** отдельный модуль `alerts` без доступа к чужим потрохам: расширить `pkg/api`
-опциональным интерфейсом `Metrics() map[string]float64` (модуль сам публикует числа),
-ядро раз в 5 с собирает их в общий снимок. Правила в конфиге:
+**How:** a separate `alerts` module with no access to anyone else's internals: extend `pkg/api`
+with an optional `Metrics() map[string]float64` interface (modules publish numbers themselves),
+the core gathers them into a shared snapshot once every 5 s. Rules in the config:
 
 ```json
 "rules": [
@@ -62,79 +64,82 @@ sparkline на голом SVG (30 строк JS, без библиотек). О�
 ]
 ```
 
-Доставка — webhook POST с JSON (ntfy, Telegram Bot API, Matrix, свой relay). Ретраи с backoff,
-дедупликация «одно и то же не чаще раза в 30 минут».
+Delivery — webhook POST with JSON (ntfy, Telegram Bot API, Matrix, your own relay). Retries with backoff,
+dedup "the same alert at most once per 30 minutes".
 
-**Цена:** модуль + ~40 строк в ядре (`Metrics` в контракте), ~1 МБ. **Риск:** контракт `api`
-меняется — это `ContractVersion++`, старые плагины после обновления не загрузятся без пересборки
-(и так уже правило).
+**Cost:** module + ~40 lines in the core (`Metrics` in the contract), ~1 MB. **Risk:** the `api` contract
+changes — that's `ContractVersion++`, old plugins won't load after the update without a rebuild
+(and that's already the rule anyway).
 
-**Статус:** сделано в ветке `dev` — `api.Metrics` (ContractVersion 2), снимок метрик в ядре (TTL 5с),
-события ядра (`module_error`, `Host.Events`), модуль `alerts`: webhook JSON / ntfy / Telegram,
-`for`, дедупликация `repeat_after`, 4 попытки с backoff, тест из панели.
+**Status:** done in the `dev` branch — `api.Metrics` (ContractVersion 2), metric snapshot in the core (TTL 5s),
+core events (`module_error`, `Host.Events`), `alerts` module: webhook JSON / ntfy / Telegram,
+`for`, `repeat_after` dedup, 4 attempts with backoff, test from the panel.
 
-### 1.4 SMART и температура дисков
+### 1.4 SMART and disk temperatures
 
-**Зачем:** для домашнего NAS/сервера — самый важный предиктор смерти. Узнать о сыпящемся
-диске за неделю, а не после.
+**Why:** for a home NAS/server — the most important predictor of death. Find out about a failing
+disk a week early instead of after.
 
-**Как:** `smartctl -A -j /dev/sdX` или `-j` c `smartctl --scan-open`. Нужен root/`CAP_SYS_RAWIO`:
-либо юнит от root, либо polkit/sudo-правило на конкретные устройства. Показывать: температура,
-`Reallocated_Sector_Ct`, `Pending_Sector`, `Power_On_Hours`, вердикт PASS/FAIL.
+**How:** `smartctl -A -j /dev/sdX` or `-j` with `smartctl --scan-open`. Needs root/`CAP_SYS_RAWIO`:
+either a root unit or a polkit/sudo rule for specific devices. Show: temperature,
+`Reallocated_Sector_Ct`, `Pending_Sector`, `Power_On_Hours`, PASS/FAIL verdict.
 
-**Цена:** модуль ~200 строк, 0 зависимостей (парсим JSON smartctl). **Риск:** требует прав —
-либо сервис root, либо отдельный helper; решать осознанно.
+**Cost:** module ~200 lines, 0 dependencies (we parse smartctl JSON). **Risk:** requires privileges —
+either a root service or a separate helper; decide deliberately.
 
 ### 1.5 RAID / ZFS / Btrfs
 
-**Зачем:** деградация массива — событие, о котором лучше узнать сразу.
+**Why:** array degradation is an event you'd rather learn about right away.
 
-**Как:** только чтение файлов и парсинг вывода: `/proc/mdstat`, `zpool status -x`,
-`zpool list -H -o name,health,capacity`, `btrfs filesystem show`. Роут + карточка со статусом.
+**How:** read-only files and output parsing: `/proc/mdstat`, `zpool status -x`,
+`zpool list -H -o name,health,capacity`, `btrfs filesystem show`. Route + card with the status.
 
-**Цена:** модуль ~150 строк. **Риск:** почти нет, всё read-only.
+**Cost:** module ~150 lines. **Risk:** almost none, all read-only.
+
+**Status:** done in the `dev` branch — `storage` module: `/proc/mdstat`, `zpool list -H` + `zpool status -x`,
+`btrfs filesystem show`; `/api/mod/storage/status`, widget and panel; metrics `md_degraded`, `zfs_unhealthy`.
 
 **Статус:** сделано в ветке `dev` — модуль `storage`: `/proc/mdstat`, `zpool list -H` + `zpool status -x`,
 `btrfs filesystem show`; `/api/mod/storage/status`, виджет и панель; метрики `md_degraded`, `zfs_unhealthy`.
 
 ---
 
-## Приоритет 2 — архитектурные шаги
+## Priority 2 — architectural steps
 
-### 2.1 Многохостовость (hub + агенты)
+### 2.1 Multi-host (hub + agents)
 
-**Зачем:** «управление homelab» в единственном числе — это одна машина. Реально их 2–5.
+**Why:** "homelab management" in the singular is one machine. In reality there are 2–5.
 
-**Как:** тот же бинарник в режиме `-agent`: слушает порт, отдаёт `/api/status`, `/api/widgets`,
-`/api/logs` по bearer-токену, без UI. Hub опрашивает агентов раз в 2 с, склеивает карточки
-с префиксом хоста, хранит статусы. Агенты в конфиге списком.
+**How:** the same binary in `-agent` mode: listens on a port, serves `/api/status`, `/api/widgets`,
+`/api/logs` over a bearer token, no UI. The hub polls agents every 2 s, merges cards
+with a host prefix, stores statuses. Agents listed in the config.
 
-**Цена:** самая большая из всех: токены, TLS, таймауты, частичные отказы (агент недоступен —
-карточка серая, а не всё падает). Плюс UI переделывается на «строки хостов × карточки».
-**Риск:** это уже другой продукт по объёму; делать после 2.2 и 2.3.
+**Cost:** the largest of all: tokens, TLS, timeouts, partial failures (agent down —
+card grey, not everything falling apart). Plus the UI is redone as "host rows × cards".
+**Risk:** by scope this is a different product; do it after 2.2 and 2.3.
 
-### 2.2 Аутентификация и TLS
+### 2.2 Authentication and TLS
 
-**Зачем:** предпосылка для агентов и для любого выхода за пределы LAN.
+**Why:** a prerequisite for agents and for any exposure beyond the LAN.
 
-**Как:** минимальный вариант — статический bearer-токен из файла (`-token-file`), проверка
-`Authorization` для `/api/*`, кука для UI (login-форма вводит токен, дальше HttpOnly cookie).
-TLS — либо `-tls-cert/-tls-key` (самоподписанный на LAN), либо оставить reverse-proxy.
-CSRF: для cookie-режима — SameSite=Strict + проверка `Origin`.
+**How:** the minimal version — a static bearer token from a file (`-token-file`), checking
+`Authorization` for `/api/*`, a cookie for the UI (the login form takes the token, then an HttpOnly cookie).
+TLS — either `-tls-cert/-tls-key` (self-signed on LAN), or leave it to a reverse-proxy.
+CSRF: for cookie mode — SameSite=Strict + `Origin` check.
 
-**Цена:** ~150 строк ядра, 0 зависимостей (`crypto/tls` уже в stdlib). **Риск:** неправильно
-сделанная auth хуже её отсутствия — тесты обязательны. И без TLS токен светится в сети.
+**Cost:** ~150 lines of core, 0 dependencies (`crypto/tls` is already in stdlib). **Risk:** badly done
+auth is worse than none — tests are mandatory. And without TLS the token is visible on the network.
 
-**Статус:** сделано в ветке `dev` — `-token-file` (bearer или HttpOnly cookie через `/api/login`),
-`-tls-cert`/`-tls-key`, SameSite=Strict + проверка Origin/Referer для cookie-запросов,
-401 на все `/api/*` кроме login/logout, тесты в `internal/web/auth_test.go`.
+**Status:** done in the `dev` branch — `-token-file` (bearer or HttpOnly cookie via `/api/login`),
+`-tls-cert`/`-tls-key`, SameSite=Strict + Origin/Referer check for cookie requests,
+401 on all `/api/*` except login/logout, tests in `internal/web/auth_test.go`.
 
-### 2.3 Схема настроек модуля (формы вместо JSON)
+### 2.3 Module settings schema (forms instead of JSON)
 
-**Зачем:** сейчас «настройка» = редактирование JSON руками. Это главный барьер и для тебя,
-и для сторонних модулей.
+**Why:** right now "configuring" = editing JSON by hand. This is the main barrier both for you
+and for third-party modules.
 
-**Как:** добавить в `pkg/api`:
+**How:** add to `pkg/api`:
 
 ```go
 type Field struct {
@@ -146,66 +151,66 @@ type Field struct {
 type Schema interface{ Settings() []Field }
 ```
 
-Ядро отдаёт `GET /api/modules/{name}/schema`; UI рисует форму и собирает `settings` обратно.
-Валидация — по типу, до сохранения конфига. Модуль продолжает читать `Settings map[string]string`.
+The core serves `GET /api/modules/{name}/schema`; the UI draws the form and assembles `settings` back.
+Validation — by type, before saving the config. The module keeps reading `Settings map[string]string`.
 
-**Цена:** ~200 строк UI + 60 строк ядра, контракт меняется (снова `ContractVersion++`).
-**Риск:** низкий, обратимо: JSON-редактор остаётся как «advanced».
+**Cost:** ~200 lines of UI + 60 lines of core, the contract changes (again `ContractVersion++`).
+**Risk:** low, reversible: the JSON editor remains as "advanced".
 
-### 2.4 Изоляция модулей вместо Go-плагинов
+### 2.4 Module isolation instead of Go plugins
 
-**Зачем:** Go plugins — самый хрупкий узел: toolchain, флаги, версии пакетов, невозможность
-выгрузить. Каждое обновление Go — мини-игра «пересобери всё».
+**Why:** Go plugins are the most fragile node: toolchain, flags, package versions, the inability
+to unload. Every Go update is a mini-game of "rebuild everything".
 
-**Как:** два варианта:
-- **субпроцесс + JSON-RPC по stdio:** модуль — отдельный бинарник, общается JSON-строками.
-  Падение модуля не трогает ядро, версии Go не связаны, можно писать на чём угодно.
-  Цена: ~2–5 МБ RSS на процесс.
-- **WASM (wazero):** изоляция и встраиваемость, но нужна зависимость и API на хосте
-  прокидывать руками; производительность ниже.
+**How:** two options:
+- **subprocess + JSON-RPC over stdio:** a module is a separate binary, speaking JSON lines.
+  A module crash doesn't touch the core, Go versions are independent, you can write it in anything.
+  Cost: ~2–5 MB RSS per process.
+- **WASM (wazero):** isolation and embeddability, but needs a dependency and the host API has to be
+  passed through by hand; performance is lower.
 
-**Мой выбор:** субпроцесс для «тяжёлых» внешних модулей (docker, smart, алерты), Go-плагины
-оставить для мелочи. **Риск:** два способа писать модули — надо документировать, когда что.
+**My pick:** subprocess for "heavy" external modules (docker, smart, alerts), Go plugins
+stay for small stuff. **Risk:** two ways to write modules — need to document when to use which.
 
-### 2.5 `/metrics` для Prometheus
+### 2.5 `/metrics` for Prometheus
 
-**Зачем:** если рядом уже стоит Prometheus/Grafana — не надо второй системы графиков.
+**Why:** if Prometheus/Grafana is already sitting next to it — no need for a second graphing system.
 
-**Как:** `GET /metrics` в текстовом формате, метрики ядра (`homelab_up`, `homelab_module_up`)
-плюс `Metrics()` из модулей (тот же интерфейс, что для алертов). 60 строк, 0 зависимостей.
+**How:** `GET /metrics` in text format, core metrics (`homelab_up`, `homelab_module_up`)
+plus `Metrics()` from modules (the same interface as for alerts). 60 lines, 0 dependencies.
 
-**Цена:** почти нет. **Риск:** нет.
+**Cost:** next to nothing. **Risk:** none.
 
 ---
 
-## Приоритет 3 — приятные мелочи
+## Priority 3 — nice little things
 
-| идея | зачем | цена |
+| idea | why | cost |
 |---|---|---|
-| **SSE для дашборда** вместо polling 2 с | меньше запросов, обновление мгновенно | ~80 строкUI, ядро уже умеет SSE |
-| **Экспорт/импорт конфига** кнопкой | бэкап без ssh | ~40 строк |
-| **Проверка обновлений apt** (`apt list --upgradable`) | «есть 14 обновлений, 2 security» | модуль ~80 строк |
-| **Список systemd-таймеров** рядом с сервисами | видно, что и когда запустится | ~40 строк в существующем модуле |
-| **SSH-сессии** (`who`, `ss -tnp`) | кто на машине прямо сейчас | модуль ~60 строк, нужен root |
-| **Светлая тема / плотность** | вкусовое, но на солнце тёмная не читается | CSS-переменные, ~30 строк JS |
-| **Проверка мобильной вёрстки** | открыть с телефона в постели | тест + правки CSS |
-| **Аудит действий** (кто нажал restart) | имеет смысл только после auth | ~60 строк |
-| **Персист логов** в JSONL с ротацией | если journald не устраивает | ~120 строк, +диск |
-| **История метрик на диск** (JSONL 24ч) | графики за сутки, без БД | ~150 строк, +несколько МБ диска |
+| **SSE for the dashboard** instead of 2 s polling | fewer requests, instant updates | ~80 lines UI, the core already speaks SSE |
+| **Config export/import** with a button | backup without ssh | ~40 lines |
+| **apt update check** (`apt list --upgradable`) | "14 updates available, 2 security" | module ~80 lines |
+| **systemd timer list** next to services | see what will run and when | ~40 lines in the existing module |
+| **SSH sessions** (`who`, `ss -tnp`) | who's on the machine right now | module ~60 lines, needs root |
+| **Light theme / density** | a matter of taste, but the dark one is unreadable in sunlight | CSS variables, ~30 lines JS |
+| **Mobile layout check** | open it from a phone in bed | test + CSS fixes |
+| **Action audit** (who pressed restart) | only makes sense after auth | ~60 lines |
+| **Log persistence** to JSONL with rotation | if journald isn't enough | ~120 lines, +disk |
+| **Metric history on disk** (JSONL 24h) | graphs for a day, no DB | ~150 lines, +a few MB of disk |
 
 ---
 
-## Порядок работ, который я бы предложил
+## The order of work I'd propose
 
-1. **История метрик + sparkline** (1.1) — одна сессия, сразу заметно.
-2. **Docker-модуль** (1.2) — самая частая ежедневная операция.
-3. **SMART + RAID/ZFS** (1.4, 1.5) — дешёво, спасает данные.
-4. **Алерты** (1.3) — требует расширения контракта, делать вместе с `/metrics` (2.5).
-5. **Схема настроек** (2.3) — снимает барьер для новых модулей.
-6. **Auth + TLS** (2.2) — до любого выхода за LAN.
-7. **Агенты/мультихост** (2.1) — отдельная крупная версия.
-8. **Изоляция модулей** (2.4) — когда плагинов станет больше двух.
+1. **Metric history + sparkline** (1.1) — one session, immediately noticeable.
+2. **Docker module** (1.2) — the most common daily operation.
+3. **SMART + RAID/ZFS** (1.4, 1.5) — cheap, saves data.
+4. **Alerts** (1.3) — requires a contract extension, do it together with `/metrics` (2.5).
+5. **Settings schema** (2.3) — removes the barrier for new modules.
+6. **Auth + TLS** (2.2) — before any exposure beyond the LAN.
+7. **Agents/multi-host** (2.1) — a separate large version.
+8. **Module isolation** (2.4) — when there are more than two plugins.
 
-Пункты 1–3 не трогают ядро вообще: это чистые модули. 4, 5, 6 — по одному небольшому
-изменению контракта каждый. 7 — новая версия продукта, туда лучше идти с уже готовыми
-auth и схемой настроек.
+Items 1–3 don't touch the core at all: pure modules. 4, 5, 6 — one small
+contract change each. 7 — a new product version, better to go there with auth and
+the settings schema already in place.
