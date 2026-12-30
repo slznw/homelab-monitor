@@ -240,3 +240,34 @@ textarea.json {
   max-width: 420px;
 }
 .toast.bad { border-color: var(--crit); }
+
+.loginwrap {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(13, 17, 23, .96);
+}
+.loginbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(360px, 90vw);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+}
+.inp {
+  background: var(--panel2);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.inp:focus { outline: none; border-color: var(--acc); }

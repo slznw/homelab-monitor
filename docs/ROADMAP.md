@@ -30,6 +30,9 @@ sparkline на голом SVG (30 строк JS, без библиотек). О�
 **Цена:** +5–10 КБ памяти, 0 зависимостей. **Риск:** если делать «красиво» — потянет чарт-библиотеку
 и 200 КБ JS; не делать.
 
+**Статус:** сделано в ветке `dev` — кольца 5m (150×2с) и 1h (150 бакетов по 24с) в `system`,
+`/api/mod/system/history?window=5m|1h`, SVG-sparkline CPU/RAM в карточке System.
+
 ### 1.2 Модуль Docker / Podman
 
 **Зачем:** на домашнем сервере половина сервисов — контейнеры. Список, статус, рестарт,
@@ -66,6 +69,10 @@ sparkline на голом SVG (30 строк JS, без библиотек). О�
 меняется — это `ContractVersion++`, старые плагины после обновления не загрузятся без пересборки
 (и так уже правило).
 
+**Статус:** сделано в ветке `dev` — `api.Metrics` (ContractVersion 2), снимок метрик в ядре (TTL 5с),
+события ядра (`module_error`, `Host.Events`), модуль `alerts`: webhook JSON / ntfy / Telegram,
+`for`, дедупликация `repeat_after`, 4 попытки с backoff, тест из панели.
+
 ### 1.4 SMART и температура дисков
 
 **Зачем:** для домашнего NAS/сервера — самый важный предиктор смерти. Узнать о сыпящемся
@@ -86,6 +93,9 @@ sparkline на голом SVG (30 строк JS, без библиотек). О�
 `zpool list -H -o name,health,capacity`, `btrfs filesystem show`. Роут + карточка со статусом.
 
 **Цена:** модуль ~150 строк. **Риск:** почти нет, всё read-only.
+
+**Статус:** сделано в ветке `dev` — модуль `storage`: `/proc/mdstat`, `zpool list -H` + `zpool status -x`,
+`btrfs filesystem show`; `/api/mod/storage/status`, виджет и панель; метрики `md_degraded`, `zfs_unhealthy`.
 
 ---
 
@@ -114,6 +124,10 @@ CSRF: для cookie-режима — SameSite=Strict + проверка `Origin`
 
 **Цена:** ~150 строк ядра, 0 зависимостей (`crypto/tls` уже в stdlib). **Риск:** неправильно
 сделанная auth хуже её отсутствия — тесты обязательны. И без TLS токен светится в сети.
+
+**Статус:** сделано в ветке `dev` — `-token-file` (bearer или HttpOnly cookie через `/api/login`),
+`-tls-cert`/`-tls-key`, SameSite=Strict + проверка Origin/Referer для cookie-запросов,
+401 на все `/api/*` кроме login/logout, тесты в `internal/web/auth_test.go`.
 
 ### 2.3 Схема настроек модуля (формы вместо JSON)
 

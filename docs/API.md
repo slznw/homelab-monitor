@@ -1,6 +1,6 @@
 # HTTP API
 
-Всё, что умеет сервер. Аутентификации нет: кто дотянулся до порта — тот и хозяин.
+Всё, что умеет сервер.
 
 Базовый формат ошибок — всегда JSON:
 
@@ -8,8 +8,39 @@
 {"error": "unknown module \"foo\""}
 ```
 
-Коды: `400` — плохой запрос/входные данные, `403` — запрещено настройками,
-`404` — нет модуля/роута, `405` — не тот метод, `500`/`502` — сбой внутри.
+Коды: `400` — плохой запрос/входные данные, `403` — запрещено настройками/CSRF,
+`404` — нет модуля/роута, `405` — не тот метод, `401` — нет/неверные креды (если включён `-token-file`),
+`500`/`502` — сбой внутри.
+
+---
+
+## Аутентификация
+
+По умолчанию выключена (LAN-only). Включается флагом `-token-file <path>`: токен — одна строка
+в файле (лучше `chmod 600`). Когда включена, все `/api/*` требуют одно из двух:
+
+- `Authorization: Bearer <token>` — для скриптов и curl;
+- cookie `hl_session` (`HttpOnly`, `SameSite=Strict`, `Secure` под TLS/`X-Forwarded-Proto: https`),
+  которую выдаёт `POST /api/login` с телом `{"token":"..."}`. Значение cookie — HMAC от токена,
+  сам токен в браузере не лежит.
+
+Без кредов — `401 {"error":"unauthorized"}` + `WWW-Authenticate: Bearer`. Исключения: `/api/login`,
+`/api/logout` и статика UI (`/`, `/app.js`, `/style.css`) — форма логина должна грузиться.
+
+CSRF: при аутентификации cookie небезопасные методы (`POST`/`PUT`/`DELETE`/`PATCH`) требуют
+`Origin` (или `Referer`) с тем же `Host`, иначе `403 {"error":"cross-origin request rejected"}`.
+Запросы с `Authorization: Bearer` этой проверке не подвержены.
+
+```bash
+# bearer
+curl -s -H 'Authorization: Bearer <token>' localhost:7777/api/status | jq
+
+# cookie-сессия
+curl -s -c jar -X POST localhost:7777/api/login -H 'Content-Type: application/json' -d '{"token":"<token>"}'
+curl -s -b jar localhost:7777/api/status | jq
+curl -s -b jar -X POST -H 'Origin: http://localhost:7777' localhost:7777/api/modules/system/restart
+curl -s -b jar -X POST localhost:7777/api/logout
+```
 
 ---
 
@@ -26,12 +57,13 @@ curl -s localhost:7777/api/status | jq
   "started": "2026-11-15T09:50:46Z",
   "uptime": "8m3s",
   "listen": "0.0.0.0:7777",
+  "auth": false,
   "mem": { "heap_alloc": 1677721, "sys": 15099494, "num_gc": 4 },
   "modules": { "total": 3, "running": 2 }
 }
 ```
 
-`mem.heap_alloc` — то, что реально занято приложением (не RSS).
+`mem.heap_alloc` — то, что реально занято приложением (не RSS). `auth` — `true`, когда задан `-token-file`.
 
 ---
 

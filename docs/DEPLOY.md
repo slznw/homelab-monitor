@@ -148,7 +148,29 @@ sudo -u homelab systemctl restart nginx.service && echo ok
 Слушает `0.0.0.0:7777` по умолчанию. Варианты:
 
 - LAN-only, порт наружу не пробрасывать: `ufw allow from 192.168.0.0/16 to any port 7777 proto tcp`;
-- только localhost + reverse-proxy с TLS: в конфиге `"listen": "127.0.0.1:7777"`.
+- только localhost + reverse-proxy с TLS: в конфиге `"listen": "127.0.0.1:7777"`;
+- напрямую по HTTPS: `-tls-cert cert.pem -tls-key key.pem` (оба флага обязательны вместе);
+- аутентификация в приложении: `-token-file /etc/homelab-monitor/token` + `chmod 600` на файл.
+
+Как всё вместе выглядит в юните:
+
+```ini
+ExecStart=/usr/local/bin/homelab-monitor \
+  -config /etc/homelab-monitor/config.json \
+  -token-file /etc/homelab-monitor/token \
+  -tls-cert /etc/homelab-monitor/tls/cert.pem \
+  -tls-key /etc/homelab-monitor/tls/key.pem
+```
+
+```bash
+head -c 32 /dev/urandom | base64 > /etc/homelab-monitor/token   # ~44 символа, одна строка
+chmod 600 /etc/homelab-monitor/token && chown homelab:homelab /etc/homelab-monitor/token
+```
+
+С включённым `-token-file` UI при первом заходе спрашивает токен (страница логина), дальше
+держит HttpOnly cookie; в футере появляется `logout`. API-клиенты шлют `Authorization: Bearer <token>`.
+Без TLS токен идёт по сети открытым текстом — либо `-tls-cert/-tls-key`, либо localhost+reverse-proxy.
+Подробности по эндпоинту логина и CSRF — в [API.md](API.md).
 
 Caddy (проще всего, TLS сам):
 
@@ -165,13 +187,15 @@ location / {
     proxy_pass http://127.0.0.1:7777;
     proxy_http_version 1.1;
     proxy_set_header Connection "";
+    proxy_set_header X-Forwarded-Proto $scheme;
     proxy_buffering off;
     proxy_read_timeout 1h;
 }
 ```
 
-Аутентификации в самом приложении нет. Если выставляешь наружу — только через
-reverse-proxy с TLS и basic-auth/oauth2-proxy.
+Аутентификация в самом приложении — опциональная (`-token-file`, см. выше), по умолчанию выключена.
+Если выставляешь наружу без неё — только через reverse-proxy с TLS и basic-auth/oauth2-proxy.
+Замечание: за reverse-proxy передавай `X-Forwarded-Proto: https`, тогда cookie получит `Secure`.
 
 ## 7. Обновление
 

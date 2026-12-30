@@ -4,6 +4,7 @@ package web
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -20,22 +21,27 @@ import (
 //go:embed static
 var staticFiles embed.FS
 
-// Server is the HTTP surface. No auth by design: bind it to the LAN.
+// Server is the HTTP surface. With Auth == nil there is no auth by design:
+// bind it to the LAN. With Auth set, /api/* needs a bearer token or the
+// session cookie from POST /api/login.
 type Server struct {
 	Hub     *hub.Hub
 	Store   *config.Store
 	Log     *logbuf.Buffer
+	Auth    *Auth
 	Version string
 
 	started time.Time
 }
 
 // New builds the router.
-func New(h *hub.Hub, s *config.Store, l *logbuf.Buffer, version string) http.Handler {
-	srv := &Server{Hub: h, Store: s, Log: l, Version: version, started: time.Now()}
+func New(h *hub.Hub, s *config.Store, l *logbuf.Buffer, version string, auth *Auth) http.Handler {
+	srv := &Server{Hub: h, Store: s, Log: l, Auth: auth, Version: version, started: time.Now()}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
+	mux.HandleFunc("POST /api/login", srv.handleLogin)
+	mux.HandleFunc("POST /api/logout", srv.handleLogout)
 	mux.HandleFunc("GET /api/modules", srv.handleModules)
 	mux.HandleFunc("POST /api/modules/{name}/{op}", srv.handleModuleOp)
 	mux.HandleFunc("GET /api/widgets", srv.handleWidgets)
@@ -46,7 +52,51 @@ func New(h *hub.Hub, s *config.Store, l *logbuf.Buffer, version string) http.Han
 	mux.HandleFunc("/api/mod/{name}/{rest...}", srv.handleModule)
 	mux.Handle("/", srv.handleStatic())
 
-	return recoverMW(mux)
+	return recoverMW(auth.Middleware(mux))
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if s.Auth == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "auth": "disabled"})
+		return
+	}
+	var req struct {
+		Token string `json:"token"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err))
+		return
+	}
+	if !s.Auth.CheckToken(req.Token) {
+		s.Log.Add(logbuf.Entry{Level: "warn", Module: "core", Message: "ui login failed from " + r.RemoteAddr})
+		writeJSON(w, http.StatusUnauthorized, errBody(errors.New("invalid token")))
+		return
+	}
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{
+		Name:     cookieName,
+		Value:    s.Auth.CookieValue(),
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   secure,
+	})
+	s.Log.Add(logbuf.Entry{Level: "info", Module: "core", Message: "ui login ok from " + r.RemoteAddr})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     cookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +116,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"started": s.started,
 		"uptime":  time.Since(s.started).Truncate(time.Second).String(),
 		"listen":  s.Store.Get().Listen,
+		"auth":    s.Auth != nil,
 		"mem": map[string]any{
 			"heap_alloc": ms.HeapAlloc,
 			"sys":        ms.Sys,

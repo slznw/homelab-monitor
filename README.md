@@ -92,11 +92,14 @@ docs/                   DEPLOY.md, CONFIG.md, MODULES.md
 | GET | `/api/logs/stream` | SSE-поток лога |
 | GET/PUT | `/api/config` | чтение/запись конфига |
 | ANY | `/api/mod/{name}/{path}` | роут самого модуля |
+| POST | `/api/login` | обмен токена на HttpOnly cookie (когда включён `-token-file`) |
+| POST | `/api/logout` | сброс cookie |
 
 ## Безопасность
 
-Аутентификации нет — по задумке: LAN-only. Наружу не выставлять, либо ставить reverse-proxy
-с TLS и basic-auth перед ним. Подробности и харденинг systemd-юнита — в [docs/DEPLOY.md](docs/DEPLOY.md).
+По умолчанию аутентификации нет — LAN-only. Наружу не выставлять, либо включить аутентификацию
+и TLS флагами `-token-file`, `-tls-cert`/`-tls-key`, либо ставить reverse-proxy с TLS и basic-auth
+перед ним. Подробности и харденинг systemd-юнита — в [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Документация
 

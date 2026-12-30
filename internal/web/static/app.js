@@ -44,12 +44,46 @@ async function api(path, opts = {}) {
   const type = res.headers.get('content-type') || '';
   const data = type.includes('json') ? await res.json() : await res.text();
   if (!res.ok) {
+    if (res.status === 401 && path !== '/api/login') showLogin();
     const msg = data && typeof data === 'object' && data.error
       ? data.error
       : (typeof data === 'string' && data.trim() ? data : res.statusText);
     throw new Error(msg);
   }
   return data;
+}
+
+let loginShown = false;
+
+function showLogin(msg) {
+  if (loginShown) return;
+  loginShown = true;
+  if (state.es) { state.es.close(); state.es = null; }
+  if (state.timer) { clearInterval(state.timer); state.timer = 0; }
+
+  const input = el('input', {
+    class: 'inp', type: 'password', placeholder: 'api token', autocomplete: 'current-password',
+  });
+  const err = el('span', { class: 'crit small' }, msg || '');
+  const form = el('form', { class: 'loginbox' },
+    el('h1', {}, 'homelab-monitor'),
+    el('p', { class: 'muted small' }, 'auth is on — enter the token from -token-file'),
+    input,
+    el('div', { class: 'actions' },
+      el('button', { class: 'btn', type: 'submit' }, 'login'),
+      err));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    err.textContent = '';
+    try {
+      await api('/api/login', { method: 'POST', body: { token: input.value } });
+      location.reload();
+    } catch (e) {
+      err.textContent = e.message;
+    }
+  });
+  document.body.append(el('div', { class: 'loginwrap' }, form));
+  input.focus();
 }
 
 function toast(msg, bad = false) {
@@ -414,9 +448,20 @@ async function refreshHeader() {
     const st = await api('/api/status');
     $('#host').textContent = st.listen;
     $('#foot').textContent =
-      `v${st.version} · ${st.go} · heap ${fmtBytes(st.mem.heap_alloc)} · no auth, LAN only`;
-  } catch {
-    $('#host').textContent = 'offline';
+      `v${st.version} · ${st.go} · heap ${fmtBytes(st.mem.heap_alloc)} · ` +
+      (st.auth ? 'auth on' : 'no auth, LAN only');
+    if (st.auth && !$('#logout')) {
+      const b = el('button', {
+        class: 'btn mini ghost', id: 'logout',
+        onclick: async () => {
+          try { await api('/api/logout', { method: 'POST' }); } catch { /* cookie is gone anyway */ }
+          location.reload();
+        },
+      }, 'logout');
+      $('#foot').parentElement.append(b);
+    }
+  } catch (e) {
+    if (e.message !== 'unauthorized') $('#host').textContent = 'offline';
   }
 }
 
