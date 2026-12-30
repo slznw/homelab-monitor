@@ -18,7 +18,7 @@ binary 7 MB (stripped) · heap 0.5–1.5 MB · RSS 8–17 MB (how it's counted) 
 Heap is what the app actually occupies; RSS fluctuates depending on how the OS/container counts
 file-backed pages of the binary. In `docker stats` the same process shows ~6 MiB.
 
-<img width="1917" height="909" alt="image" src="https://github.com/user-attachments/assets/7128c225-6b4e-4bf5-96c2-871fb4fa6783" />
+<img width="1919" height="912" alt="image" src="https://github.com/user-attachments/assets/85ca7aea-d788-4c55-9f10-ad8a43d85a70" />
 
 
 ## What's already here
