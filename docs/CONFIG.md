@@ -56,7 +56,16 @@
 Отдаёт:
 
 - `GET /api/mod/system/snapshot` — JSON со всеми цифрами;
+- `GET /api/mod/system/history?window=5m|1h` — кольца истории метрик (150 точек, ~15 КБ памяти);
 - `GET /api/mod/system/panel` — HTML-фрагмент для карточки модуля.
+
+### storage
+
+Настроек нет. Только чтение: `/proc/mdstat`, `zpool list -H -o name,health,capacity`
+и `zpool status -x`, `btrfs filesystem show` (CLI-утилиты опрашиваются, только если есть в `PATH`).
+
+- `GET /api/mod/storage/status` — JSON: `md`, `zfs`, `zfs_warn`, `btrfs`, `errors`;
+- `GET /api/mod/storage/panel` — HTML-фрагмент.
 
 ### systemd
 

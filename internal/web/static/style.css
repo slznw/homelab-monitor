@@ -155,6 +155,14 @@ h2 { font-size: 13px; margin: 0 0 8px; font-weight: 600; color: var(--muted); te
 .crit { color: var(--crit); }
 .ok { color: var(--ok); }
 
+.sparkbox { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sparkhead { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.spark { height: 34px; background: #0a0e14; border: 1px solid var(--line); border-radius: 4px; }
+.spark svg { display: block; width: 100%; height: 100%; }
+.spark polyline { fill: none; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.spark .s-cpu { stroke: var(--acc); }
+.spark .s-mem { stroke: var(--ok); }
+
 .mpanel { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; overflow-x: auto; }
 
 .mpanel table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }

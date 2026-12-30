@@ -34,7 +34,8 @@ func Default() Config {
 		PluginsDir: "plugins",
 		LogBuffer:  500,
 		Modules: map[string]Module{
-			"system": {Enabled: true},
+			"system":  {Enabled: true},
+			"storage": {Enabled: true},
 			"systemd": {
 				Enabled: true,
 				Settings: map[string]string{

@@ -18,11 +18,13 @@ file-backed страницы бинарника. В `docker stats` тот же �
 
 ## Что уже есть
 
-- **Dashboard** — CPU, RAM, swap, диск, сеть, load, uptime с `/proc`, обновление каждые 2 с.
+- **Dashboard** — CPU, RAM, swap, диск, сеть, load, uptime с `/proc`, обновление каждые 2 с;
+  в карточке System — sparkline CPU/RAM за 5 минут или час (голый SVG, без библиотек).
 - **Modules** — список модулей, состояние, enable/disable/restart, панель модуля прямо в карточке.
 - **Settings** — правка `config.json` из UI с валидацией и hot-apply.
 - **Logs** — кольцевой буфер в памяти + SSE-стрим, фильтр по уровню, ничего не пишется на диск.
 - **systemd** — список сервисов, управление только для явно разрешённых юнитов.
+- **Storage** — RAID (mdstat), ZFS и Btrfs, только чтение: статус, деградация, resync.
 
 Модули двух видов:
 
@@ -71,7 +73,7 @@ internal/config/        config.json: загрузка, валидация, ат�
 internal/logbuf/        кольцевой лог + подписчики SSE
 internal/hub/           реестр модулей, lifecycle, плагины
 internal/web/           HTTP API + встроенный UI (go:embed)
-internal/modules/       встроенные модули: system, systemd
+internal/modules/       встроенные модули: system, storage, systemd
 pkg/api/                контракт модуля (единственный импорт для сторонних модулей)
 examples/echo-module/   референсный плагин, отдельный go.mod
 docs/                   DEPLOY.md, CONFIG.md, MODULES.md

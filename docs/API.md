@@ -230,6 +230,58 @@ curl -sX POST localhost:7777/api/mod/systemd/action \
 Проверки по порядку: `allow_control` (403) → юнит в allowlist (403) → имя по regex (400) →
 `action` ∈ {start,stop,restart} (400). Ошибка `systemctl` → 502 с полем `output`.
 
+### system — история метрик
+
+```bash
+curl -s 'localhost:7777/api/mod/system/history?window=5m' | jq '.step_sec, (.points | length)'
+# 2 150
+```
+
+```json
+{
+  "window": "5m",
+  "step_sec": 2,
+  "points": [
+    { "at": "2026-11-15T10:03:41Z", "cpu_percent": 0.04, "mem_used_pct": 10.5,
+      "swap_used_pct": 0, "disk_used_pct": 5.9, "load1": 0.06,
+      "net_rx_rate": 12.4, "net_tx_rate": 3.1 }
+  ]
+}
+```
+
+| окно | точки | шаг |
+|---|---|---|
+| `5m` (по умолчанию) | до 150 сырых сэмплов | 2 с |
+| `1h` | до 150 усреднённых бакетов по 12 сэмплов | 24 с |
+
+Другое значение `window` → 400. Кольца живут в памяти модуля (~15 КБ), на диск ничего не пишется.
+
+### storage (RAID / ZFS / Btrfs, read-only)
+
+```bash
+curl -s localhost:7777/api/mod/storage/status | jq
+```
+
+```json
+{
+  "at": "2026-11-15T10:03:41Z",
+  "md": [
+    { "name": "md0", "level": "raid1", "state": "active", "status": "ok", "active": 2, "total": 2 }
+  ],
+  "zfs": [
+    { "name": "rpool", "health": "ONLINE", "capacity": "42%" }
+  ],
+  "zfs_warn": "",
+  "btrfs": [
+    { "label": "data", "uuid": "1234-5678", "devices": 2 }
+  ]
+}
+```
+
+`status` у MD: `ok | degraded | resyncing | inactive`. `zfs_warn` — вывод `zpool status -x`,
+когда пул не здоров. `zpool`/`btrfs` опрашиваются только если бинарник есть в `PATH`;
+`/proc/mdstat` читается всегда. Кэш — 10 с.
+
 ### echo (референсный плагин)
 
 ```bash

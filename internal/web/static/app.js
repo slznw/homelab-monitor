@@ -118,11 +118,79 @@ function renderDashboard() {
 }
 
 function widgetCard(w) {
-  return el('section', { class: 'card' },
+  const card = el('section', { class: 'card' },
     el('h2', {}, w.title || w.module),
     el('div', { class: 'rows' },
       ...(w.rows || []).map((r) => row(r.label, r.value, r.hint))));
+  if (w.module === 'system') {
+    const box = el('div', { class: 'sparkbox', 'data-spark': 'system' });
+    card.append(box);
+    drawSpark(box);
+    refreshSpark(false);
+  }
+  return card;
 }
+
+/* --- sparkline for the system card (no chart lib, just an svg polyline) --- */
+
+const spark = { win: '5m', data: null, at: 0, busy: false };
+
+const pct = (v) => Math.max(0, Math.min(100, Number(v) || 0));
+
+function sparkLine(points, field) {
+  const n = points.length;
+  if (n < 2) return '';
+  return points.map((p, i) =>
+    `${(i / (n - 1) * 100).toFixed(2)},${(30 - pct(p[field]) * 0.3).toFixed(2)}`).join(' ');
+}
+
+function drawSpark(box) {
+  const points = (spark.data && spark.data.points) || [];
+  if (!points.length) { box.replaceChildren(); return; }
+  const last = points[points.length - 1];
+  const tabs = ['5m', '1h'].map((w) =>
+    el('button', {
+      class: 'btn mini' + (spark.win === w ? '' : ' ghost'),
+      'data-spark-win': w,
+    }, w));
+  box.replaceChildren(
+    el('div', { class: 'sparkhead' },
+      el('span', { class: 'muted small' }, 'cpu / ram %'),
+      el('span', { class: 'spacer' }),
+      ...tabs),
+    el('div', {
+      class: 'spark',
+      html: `<svg viewBox="0 0 100 30" preserveAspectRatio="none">` +
+        `<polyline class="s-cpu" points="${sparkLine(points, 'cpu_percent')}"/>` +
+        `<polyline class="s-mem" points="${sparkLine(points, 'mem_used_pct')}"/>` +
+        `</svg>`,
+    }),
+    el('div', { class: 'muted small' },
+      `cpu ${last.cpu_percent.toFixed(1)}% · ram ${last.mem_used_pct.toFixed(1)}%`));
+}
+
+async function refreshSpark(force) {
+  if (!force && Date.now() - spark.at < 8000) return;
+  if (spark.busy) return;
+  spark.busy = true;
+  try {
+    spark.data = await api(`/api/mod/system/history?window=${spark.win}`);
+  } catch {
+    spark.data = spark.win === (spark.data && spark.data.window) ? spark.data : null;
+  }
+  spark.at = Date.now();
+  spark.busy = false;
+  document.querySelectorAll('[data-spark="system"]').forEach(drawSpark);
+}
+
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-spark-win]');
+  if (!btn) return;
+  spark.win = btn.dataset.sparkWin;
+  spark.at = 0;
+  refreshSpark(true);
+  document.querySelectorAll('[data-spark="system"]').forEach(drawSpark);
+});
 
 /* --- modules -------------------------------------------------------------- */
 

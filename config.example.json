@@ -6,6 +6,9 @@
     "system": {
       "enabled": true
     },
+    "storage": {
+      "enabled": true
+    },
     "systemd": {
       "enabled": true,
       "settings": {

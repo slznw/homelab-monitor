@@ -24,7 +24,26 @@ import (
 
 func init() { api.Register(func() api.Module { return &Module{} }) }
 
-const sampleEvery = 2 * time.Second
+const (
+	sampleEvery = 2 * time.Second
+
+	histShortLen = 150 // 5m of raw 2s samples
+	histLongLen  = 150 // 1h, one bucket per histBucket samples (24s)
+	histBucket   = 12
+)
+
+// HistoryPoint is one compact metrics sample for the history graph. Everything
+// is a percentage or a rate so the UI can share one 0..100 sparkline.
+type HistoryPoint struct {
+	At    time.Time `json:"at"`
+	CPU   float64   `json:"cpu_percent"`
+	Mem   float64   `json:"mem_used_pct"`
+	Swap  float64   `json:"swap_used_pct"`
+	Disk  float64   `json:"disk_used_pct"`
+	Load1 float64   `json:"load1"`
+	NetRx float64   `json:"net_rx_rate"`
+	NetTx float64   `json:"net_tx_rate"`
+}
 
 // Snapshot is one point-in-time reading of the host.
 type Snapshot struct {
@@ -62,6 +81,16 @@ type Module struct {
 	net  netTotals
 	have bool
 	at   time.Time
+
+	// history rings: hist is raw 2s samples (5m), long is averaged buckets (1h)
+	hist     []HistoryPoint
+	histHead int
+	histN    int
+	long     []HistoryPoint
+	longHead int
+	longN    int
+	acc      HistoryPoint
+	accN     int
 }
 
 func (m *Module) Name() string { return "system" }
@@ -82,6 +111,12 @@ func (m *Module) Start(ctx context.Context) error {
 	m.snap = Snapshot{}
 	m.have = false
 	m.at = time.Time{}
+	m.hist = make([]HistoryPoint, histShortLen)
+	m.histHead, m.histN = 0, 0
+	m.long = make([]HistoryPoint, histLongLen)
+	m.longHead, m.longN = 0, 0
+	m.acc = HistoryPoint{}
+	m.accN = 0
 	m.mu.Unlock()
 
 	h := m.host
@@ -167,6 +202,65 @@ func (m *Module) sample() {
 
 	m.at = now
 	m.snap = s
+	m.pushHistory(s)
+}
+
+// pushHistory appends to the 5m ring and folds every histBucket samples into
+// a 1h bucket. Caller holds m.mu.
+func (m *Module) pushHistory(s Snapshot) {
+	if len(m.hist) == 0 {
+		m.hist = make([]HistoryPoint, histShortLen)
+	}
+	p := HistoryPoint{
+		At:    s.At,
+		CPU:   s.CPUPercent,
+		Mem:   ratio(s.MemUsed, s.MemTotal),
+		Swap:  ratio(s.SwapUsed, s.SwapTotal),
+		Disk:  ratio(s.DiskUsed, s.DiskTotal),
+		Load1: s.Load[0],
+		NetRx: s.NetRxRate,
+		NetTx: s.NetTxRate,
+	}
+	m.hist[m.histHead] = p
+	m.histHead = (m.histHead + 1) % len(m.hist)
+	if m.histN < len(m.hist) {
+		m.histN++
+	}
+
+	if m.accN == 0 {
+		m.acc = p
+		m.accN = 1
+	} else {
+		m.acc.CPU += p.CPU
+		m.acc.Mem += p.Mem
+		m.acc.Swap += p.Swap
+		m.acc.Disk += p.Disk
+		m.acc.Load1 += p.Load1
+		m.acc.NetRx += p.NetRx
+		m.acc.NetTx += p.NetTx
+		m.accN++
+	}
+	if m.accN < histBucket {
+		return
+	}
+	avg := m.acc
+	n := float64(m.accN)
+	avg.CPU /= n
+	avg.Mem /= n
+	avg.Swap /= n
+	avg.Disk /= n
+	avg.Load1 /= n
+	avg.NetRx /= n
+	avg.NetTx /= n
+	if len(m.long) == 0 {
+		m.long = make([]HistoryPoint, histLongLen)
+	}
+	m.long[m.longHead] = avg
+	m.longHead = (m.longHead + 1) % len(m.long)
+	if m.longN < len(m.long) {
+		m.longN++
+	}
+	m.accN = 0
 }
 
 func (m *Module) Widget() (api.Widget, bool) {
@@ -202,8 +296,61 @@ func (m *Module) Routes() map[string]http.HandlerFunc {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			_ = json.NewEncoder(w).Encode(s)
 		},
-		"panel": m.handlePanel,
+		"history": m.handleHistory,
+		"panel":   m.handlePanel,
 	}
+}
+
+// handleHistory serves the metrics ring: ?window=5m (default, raw 2s samples)
+// or ?window=1h (24s averages).
+func (m *Module) handleHistory(w http.ResponseWriter, r *http.Request) {
+	win := r.URL.Query().Get("window")
+	if win == "" {
+		win = "5m"
+	}
+	var (
+		pts  []HistoryPoint
+		step float64
+	)
+	m.mu.Lock()
+	switch win {
+	case "5m":
+		pts = ringPoints(m.hist, m.histHead, m.histN)
+		step = sampleEvery.Seconds()
+	case "1h":
+		pts = ringPoints(m.long, m.longHead, m.longN)
+		step = sampleEvery.Seconds() * histBucket
+	default:
+		m.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "window must be 5m or 1h"})
+		return
+	}
+	m.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"window":   win,
+		"step_sec": step,
+		"points":   pts,
+	})
+}
+
+// ringPoints returns the n newest entries of a ring, oldest first.
+func ringPoints(ring []HistoryPoint, head, n int) []HistoryPoint {
+	out := make([]HistoryPoint, 0, n)
+	if len(ring) == 0 || n <= 0 {
+		return out
+	}
+	start := (head - n + len(ring)) % len(ring)
+	for i := 0; i < n; i++ {
+		out = append(out, ring[(start+i)%len(ring)])
+	}
+	return out
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func (m *Module) handlePanel(w http.ResponseWriter, r *http.Request) {
@@ -231,7 +378,7 @@ func (m *Module) handlePanel(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(&b, `<div class="kvr"><span>%s</span><b>%s</b></div>`, html.EscapeString(p[0]), html.EscapeString(p[1]))
 	}
 	b.WriteString(`</div>`)
-	b.WriteString(`<p class="muted">raw: <code>/api/mod/system/snapshot</code></p>`)
+	b.WriteString(`<p class="muted">raw: <code>/api/mod/system/snapshot</code> · history: <code>/api/mod/system/history?window=5m|1h</code></p>`)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(b.String()))

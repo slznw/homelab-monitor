@@ -18,6 +18,7 @@ import (
 	"github.com/slznw/homelab-monitor/internal/logbuf"
 	"github.com/slznw/homelab-monitor/internal/web"
 
+	_ "github.com/slznw/homelab-monitor/internal/modules/storage"
 	_ "github.com/slznw/homelab-monitor/internal/modules/system"
 	_ "github.com/slznw/homelab-monitor/internal/modules/systemd"
 )
