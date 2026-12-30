@@ -1,6 +1,6 @@
 GO      ?= go
 BIN     ?= bin/homelab-monitor
-VERSION ?= 0.1.0
+VERSION ?= 0.2.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
 # Deliberately no -trimpath: a plugin and the core must agree on the hash of
