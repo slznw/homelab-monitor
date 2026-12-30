@@ -9,13 +9,17 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/slznw/homelab-monitor/pkg/api"
 )
 
 // Module is per-module configuration. Settings is a flat string map so any
-// module can define its own keys without touching the core schema.
+// module can define its own keys without touching the core schema. Rules is
+// the typed alert-rule list (only the alerts module consumes it today).
 type Module struct {
 	Enabled  bool              `json:"enabled"`
 	Settings map[string]string `json:"settings,omitempty"`
+	Rules    []api.Rule        `json:"rules,omitempty"`
 }
 
 // Config is the on-disk schema.
@@ -83,7 +87,12 @@ func (c Config) clone() Config {
 		for sk, sv := range v.Settings {
 			s[sk] = sv
 		}
-		out.Modules[k] = Module{Enabled: v.Enabled, Settings: s}
+		var rules []api.Rule
+		if len(v.Rules) > 0 {
+			rules = make([]api.Rule, len(v.Rules))
+			copy(rules, v.Rules)
+		}
+		out.Modules[k] = Module{Enabled: v.Enabled, Settings: s, Rules: rules}
 	}
 	return out
 }

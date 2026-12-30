@@ -12,9 +12,18 @@
   "log_buffer": 500,
   "modules": {
     "system": { "enabled": true },
+    "storage": { "enabled": true },
     "systemd": {
       "enabled": true,
       "settings": { "allow_control": "false", "units": "" }
+    },
+    "alerts": {
+      "enabled": false,
+      "settings": { "webhook_url": "", "ntfy_url": "", "telegram_token": "", "telegram_chat_id": "" },
+      "rules": [
+        { "metric": "system.disk_used_pct", "op": ">", "value": 90, "for": "10m" },
+        { "event": "module_error", "for": "0s" }
+      ]
     }
   }
 }
@@ -29,6 +38,8 @@
 
 `modules.<name>.enabled` — вкл/выкл модуля. Отсутствие записи = модуль выключен.
 `modules.<name>.settings` — плоский map string→string, схему целиком определяет модуль.
+`modules.<name>.rules` — типизированный список правил алертов (пока читает только модуль `alerts`).
+Изменение `rules` перезапускает модуль так же, как изменение `settings`.
 
 ## Семантика hot-reload
 
@@ -79,6 +90,38 @@
 
 `GET /api/mod/systemd/units` — список сервисов, `POST /api/mod/systemd/action`
 с телом `{"unit":"nginx.service","action":"restart"}`.
+
+### alerts
+
+| ключ | дефолт | смысл |
+|---|---|---|
+| `webhook_url` | `""` | generic webhook: POST JSON (см. `docs/API.md`) |
+| `ntfy_url` | `""` | URL топика ntfy, например `https://ntfy.sh/homelab-alerts`; тело — текст уведомления |
+| `telegram_token` | `""` | токен бота Telegram Bot API |
+| `telegram_chat_id` | `""` | chat_id получателя; нужен вместе с токеном |
+| `telegram_api` | `https://api.telegram.org` | базовый URL Bot API (для своего Bot API server / тестов) |
+| `repeat_after` | `30m` | окно дедупликации: одно и то же не чаще раза в `repeat_after`; пока условие держится — повтор раз в окно |
+
+Каналы можно комбинировать: пустое поле = канал выключен. Ни одного канала = алерты считаются, но ничего не отправляют (в панели будет `last error: no delivery channels configured`).
+
+Правила — `modules.alerts.rules`, массив:
+
+| поле | смысл |
+|---|---|
+| `metric` | имя метрики из снимка ядра: `<module>.<key>`, например `system.disk_used_pct`, `storage.md_degraded`, `systemd.units_failed` |
+| `op` | `>` `>=` `<` `<=` `==` `!=` |
+| `value` | порог |
+| `for` | сколько условие должно держаться до срабатывания (`0s`, `1m`, `10m`); по умолчанию `0s` |
+| `event` | альтернатива метрике: событие ядра. Сейчас есть `module_error` (модуль не смог стартовать/упал) |
+
+Метрики публикуют модули, реализующие опциональный `api.Metrics`:
+`system.*` (cpu_percent, mem_used_pct, disk_used_pct, load1, …), `storage.*` (md_arrays, md_degraded, zfs_pools, zfs_unhealthy, btrfs_fs),
+`systemd.*` (units_total, units_active, units_failed), `echo.pings` у плагина-примера.
+Снимок собирается ядром не чаще раза в 5 с, `alerts` опрашивает его каждые 5 с.
+
+Доставка: при срабатывании — POST без ожидания ответа (`alerts` не блокирует опрос), ретраи с backoff (4 попытки: 0.5s → 1s → 2s → fail), ошибки доставки видны в логе и в панели модуля. Условие с `for` считается сброшенным, если метрика пропала (модуль остановлен) или условие перестало держаться.
+
+Роуты: `GET /api/mod/alerts/status` — правила + состояние (`ok | pending | firing | armed | invalid`), `POST /api/mod/alerts/test` — отправить тестовое уведомление во все настроенные каналы, `GET /api/mod/alerts/panel` — HTML.
 
 ## Флаги командной строки
 

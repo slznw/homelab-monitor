@@ -25,6 +25,7 @@ file-backed страницы бинарника. В `docker stats` тот же �
 - **Logs** — кольцевой буфер в памяти + SSE-стрим, фильтр по уровню, ничего не пишется на диск.
 - **systemd** — список сервисов, управление только для явно разрешённых юнитов.
 - **Storage** — RAID (mdstat), ZFS и Btrfs, только чтение: статус, деградация, resync.
+- **Alerts** — правила на метрики и события (`modules.alerts.rules`), доставка в generic webhook / ntfy / Telegram, дедупликация и ретраи.
 
 Модули двух видов:
 
@@ -73,7 +74,7 @@ internal/config/        config.json: загрузка, валидация, ат�
 internal/logbuf/        кольцевой лог + подписчики SSE
 internal/hub/           реестр модулей, lifecycle, плагины
 internal/web/           HTTP API + встроенный UI (go:embed)
-internal/modules/       встроенные модули: system, storage, systemd
+internal/modules/       встроенные модули: alerts, system, storage, systemd
 pkg/api/                контракт модуля (единственный импорт для сторонних модулей)
 examples/echo-module/   референсный плагин, отдельный go.mod
 docs/                   DEPLOY.md, CONFIG.md, MODULES.md

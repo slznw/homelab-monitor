@@ -282,6 +282,66 @@ curl -s localhost:7777/api/mod/storage/status | jq
 когда пул не здоров. `zpool`/`btrfs` опрашиваются только если бинарник есть в `PATH`;
 `/proc/mdstat` читается всегда. Кэш — 10 с.
 
+### alerts
+
+```bash
+curl -s localhost:7777/api/mod/alerts/status | jq
+```
+
+```json
+{
+  "at": "2026-11-15T10:03:41Z",
+  "channels": ["webhook", "ntfy"],
+  "repeat_after": "30m0s",
+  "rules": [
+    {
+      "index": 0,
+      "metric": "system.disk_used_pct", "op": ">", "value": 90, "for": "10m",
+      "valid": true, "firing": false, "has_value": true, "last_value": 5.9
+    },
+    {
+      "index": 1,
+      "event": "module_error", "for": "0s",
+      "valid": true, "firing": false
+    }
+  ],
+  "last_sent": "2026-11-15T09:58:02Z",
+  "queued": 0
+}
+```
+
+`firing` — условие сработало (после удержания `for`), `pending_since` — когда условие начало держаться.
+Для `event`-правил `firing` всегда `false`, в панели состояние `armed`.
+
+Тест доставки:
+
+```bash
+curl -sX POST localhost:7777/api/mod/alerts/test | jq
+# {"channels":["webhook"],"ok":true}
+# 400, если ни один канал не настроен
+```
+
+Payload generic webhook (POST, `Content-Type: application/json`):
+
+```json
+{
+  "time": "2026-11-15T10:03:41Z",
+  "host": "srv01",
+  "kind": "metric",
+  "rule": { "metric": "system.disk_used_pct", "op": ">", "value": 90, "for": "10m" },
+  "subject": "system.disk_used_pct",
+  "value": 91.7,
+  "has_value": true,
+  "message": "homelab-monitor: system.disk_used_pct = 91.70 (> 90 for 10m)"
+}
+```
+
+`kind`: `metric | event | test`. Для `event` — `subject` = имя модуля, `detail` = текст ошибки, `rule.event` = `module_error`.
+ntfy получает POST на `ntfy_url` с телом `message` (`text/plain`, заголовок `Title: homelab-monitor`).
+Telegram — POST `<telegram_api>/bot<token>/sendMessage` с `{chat_id, text, disable_web_page_preview}`.
+
+Ретраи: 4 попытки на канал (0.5s, 1s, 2s паузы), ошибка после последней пишется в лог (`delivery failed`) и в `last_error`.
+
 ### echo (референсный плагин)
 
 ```bash

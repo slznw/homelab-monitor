@@ -287,6 +287,31 @@ func (m *Module) Widget() (api.Widget, bool) {
 	return api.Widget{Title: "System", Rows: rows}, true
 }
 
+// Metrics publishes the current snapshot for alerts and /metrics.
+func (m *Module) Metrics() map[string]float64 {
+	m.mu.Lock()
+	s := m.snap
+	m.mu.Unlock()
+	if s.At.IsZero() {
+		return nil
+	}
+	return map[string]float64{
+		"cpu_percent":   s.CPUPercent,
+		"mem_used":      float64(s.MemUsed),
+		"mem_total":     float64(s.MemTotal),
+		"mem_used_pct":  ratio(s.MemUsed, s.MemTotal),
+		"swap_used_pct": ratio(s.SwapUsed, s.SwapTotal),
+		"disk_used":     float64(s.DiskUsed),
+		"disk_total":    float64(s.DiskTotal),
+		"disk_used_pct": ratio(s.DiskUsed, s.DiskTotal),
+		"load1":         s.Load[0],
+		"net_rx_rate":   s.NetRxRate,
+		"net_tx_rate":   s.NetTxRate,
+		"uptime_sec":    s.UptimeSec,
+		"cpu_cores":     float64(s.CPUCores),
+	}
+}
+
 func (m *Module) Routes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"snapshot": func(w http.ResponseWriter, r *http.Request) {

@@ -15,7 +15,7 @@ import (
 
 // ContractVersion is bumped on incompatible changes to this package.
 // A core of version N loads modules built against version N only.
-const ContractVersion = 1
+const ContractVersion = 2
 
 // Level is log severity. Values match the strings used by the UI.
 type Level string
@@ -46,6 +46,43 @@ type Host interface {
 	// SettingBool parses a setting as a bool and returns def when unset or
 	// unparsable.
 	SettingBool(key string, def bool) bool
+	// Rules returns this module's rules from config.json ("modules" ->
+	// "<name>" -> "rules").
+	Rules() []Rule
+	// Metrics returns the core snapshot of every running module that
+	// implements Metrics, keys prefixed with "<module>." (e.g.
+	// "system.disk_used_pct"). The snapshot is refreshed at most every 5s.
+	Metrics() map[string]float64
+	// Events returns core lifecycle events with Seq > after, oldest first.
+	// Known kinds: "module_error".
+	Events(after uint64) []Event
+}
+
+// Metrics is an optional interface a module may implement to publish numeric
+// values for alerts and /metrics. Keys are module-local; the core prefixes
+// them with "<module>.".
+type Metrics interface {
+	Metrics() map[string]float64
+}
+
+// Rule is one alert rule from config.json ("modules" -> "alerts" -> "rules").
+// A rule is either a metric condition (Metric + Op + Value, held for For) or a
+// core event (Event).
+type Rule struct {
+	Metric string  `json:"metric,omitempty"`
+	Op     string  `json:"op,omitempty"` // > >= < <= == !=
+	Value  float64 `json:"value,omitempty"`
+	For    string  `json:"for,omitempty"`   // duration the metric condition must hold, e.g. "10m"
+	Event  string  `json:"event,omitempty"` // core event kind, e.g. "module_error"
+}
+
+// Event is a core lifecycle occurrence modules can alert on.
+type Event struct {
+	Seq    uint64    `json:"seq"`
+	Time   time.Time `json:"time"`
+	Kind   string    `json:"kind"` // module_error
+	Module string    `json:"module,omitempty"`
+	Text   string    `json:"text,omitempty"`
 }
 
 // Status is the module's self-report, polled by the core.
@@ -69,6 +106,9 @@ type Widget struct {
 }
 
 // Module is what every module implements, built-in or .so.
+//
+// Optional interfaces:
+//   - Metrics: numeric values for alerts and /metrics.
 //
 // Lifecycle: Init once, then Start/Stop for every enable/disable cycle, then
 // Status/Widget/Routes while running. Routes may be called concurrently and

@@ -145,6 +145,30 @@ func (m *Module) controlLabel() string {
 	return fmt.Sprintf("%d units", len(m.allowed))
 }
 
+// Metrics publishes service counters for alerts and /metrics.
+func (m *Module) Metrics() map[string]float64 {
+	m.mu.Lock()
+	units, at := m.cache, m.cacheAt
+	m.mu.Unlock()
+	if at.IsZero() {
+		return nil
+	}
+	var active, failed float64
+	for _, u := range units {
+		switch u.Active {
+		case "failed":
+			failed++
+		case "active":
+			active++
+		}
+	}
+	return map[string]float64{
+		"units_total":  float64(len(units)),
+		"units_active": active,
+		"units_failed": failed,
+	}
+}
+
 func (m *Module) Routes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"units":  m.handleUnits,

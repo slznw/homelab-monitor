@@ -171,6 +171,34 @@ func (m *Module) Widget() (api.Widget, bool) {
 	return api.Widget{Title: "Storage", Rows: rows}, true
 }
 
+// Metrics publishes array/pool health counters for alerts and /metrics.
+func (m *Module) Metrics() map[string]float64 {
+	m.mu.Lock()
+	rep := m.report
+	m.mu.Unlock()
+	if rep.At.IsZero() {
+		return nil
+	}
+	out := map[string]float64{
+		"md_arrays":     float64(len(rep.MD)),
+		"md_degraded":   0,
+		"zfs_pools":     float64(len(rep.ZFS)),
+		"zfs_unhealthy": 0,
+		"btrfs_fs":      float64(len(rep.Btrfs)),
+	}
+	for _, a := range rep.MD {
+		if a.Status != "ok" {
+			out["md_degraded"]++
+		}
+	}
+	for _, p := range rep.ZFS {
+		if p.Health != "ONLINE" {
+			out["zfs_unhealthy"]++
+		}
+	}
+	return out
+}
+
 func (m *Module) Routes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"status": m.handleStatus,

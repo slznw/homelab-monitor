@@ -39,9 +39,35 @@ Init (один раз) → Start → Stop → Start → Stop ...
 - `Init`/`Start` вернули ошибку → модуль в состоянии `error`, сообщение видно в UI.
 - паника внутри модуля ловится ядром (`safe*`), процесс не падает.
 
-`Host` даёт модулю логгер (пишет в кольцевой буфер) и чтение своих настроек:
-`h.Setting("key")`, `h.SettingBool("key", def)` — значения берутся из
-`modules.<name>.settings` текущего конфига.
+`Host` даёт модулю логгер (пишет в кольцевой буфер), чтение своих настроек и
+доступ к ядру без чужих потрохов:
+
+- `h.Setting("key")`, `h.SettingBool("key", def)` — значения из `modules.<name>.settings`;
+- `h.Rules() []api.Rule` — правила из `modules.<name>.rules`;
+- `h.Metrics() map[string]float64` — общий снимок метрик: все запущенные модули, реализующие
+  опциональный `api.Metrics`, с ключами `<module>.<key>` (обновляется ядром не чаще раза в 5 с);
+- `h.Events(after uint64) []api.Event` — события ядра с `Seq > after`: сейчас `module_error`
+  (модуль не смог `Init`/`Start`), `Module` + `Text` внутри.
+
+### Метрики для алертов (`api.Metrics`)
+
+Опциональный интерфейс, ядро проверяет его через type assertion:
+
+```go
+type Metrics interface {
+    Metrics() map[string]float64
+}
+```
+
+Ключи локальные (`"disk_used_pct"`), ядро само добавляет префикс модуля (`"system.disk_used_pct"`).
+NaN/Inf отбрасываются, вызов защищён таймаутом 3 с и recover, как `Widget`.
+Реализован у `system`, `storage`, `systemd` и у плагина-примера `echo` (`echo.pings`).
+
+## Версия контракта
+
+`api.ContractVersion` сейчас `2` (в 2 добавлены `Host.Metrics`, `Host.Rules`, `Host.Events`, тип `api.Rule`,
+`api.Event` и опциональный интерфейс `api.Metrics`). Плагин `.so`, собранный против старой версии,
+надо пересобрать — это правило было и до 2, но после обновления контракта обязательно.
 
 ## Роуты
 
