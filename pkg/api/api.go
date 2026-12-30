@@ -15,7 +15,9 @@ import (
 
 // ContractVersion is bumped on incompatible changes to this package.
 // A core of version N loads modules built against version N only.
-const ContractVersion = 2
+// 2: Host.Metrics/Rules/Events, api.Metrics, api.Rule, api.Event.
+// 3: api.Schema / api.Field (settings form description).
+const ContractVersion = 3
 
 // Level is log severity. Values match the strings used by the UI.
 type Level string
@@ -65,6 +67,27 @@ type Metrics interface {
 	Metrics() map[string]float64
 }
 
+// Field describes one module setting for the UI form. Type is one of:
+// string, bool, int, duration, list, secret. Options, when set, turns the
+// field into a fixed-choice list.
+type Field struct {
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Help    string   `json:"help,omitempty"`
+	Type    string   `json:"type"`
+	Default string   `json:"default,omitempty"`
+	Options []string `json:"options,omitempty"`
+}
+
+// Schema is an optional interface a module may implement to describe its
+// settings. The core serves it on GET /api/modules/{name}/schema, renders a
+// form in the UI and validates PUT /api/config against it (known keys only;
+// unknown keys are preserved). The module still reads values through
+// Host.Setting / Host.SettingBool.
+type Schema interface {
+	Settings() []Field
+}
+
 // Rule is one alert rule from config.json ("modules" -> "alerts" -> "rules").
 // A rule is either a metric condition (Metric + Op + Value, held for For) or a
 // core event (Event).
@@ -109,6 +132,7 @@ type Widget struct {
 //
 // Optional interfaces:
 //   - Metrics: numeric values for alerts and /metrics.
+//   - Schema: settings form description for the UI and config validation.
 //
 // Lifecycle: Init once, then Start/Stop for every enable/disable cycle, then
 // Status/Widget/Routes while running. Routes may be called concurrently and

@@ -40,6 +40,9 @@
 `modules.<name>.settings` — плоский map string→string, схему целиком определяет модуль.
 `modules.<name>.rules` — типизированный список правил алертов (пока читает только модуль `alerts`).
 Изменение `rules` перезапускает модуль так же, как изменение `settings`.
+Для модулей, реализующих `api.Schema` (`alerts`, `systemd`, `docker`, `smart`), значения `settings`
+валидируются ядром на `PUT /api/config` по типам и `options`; в UI их удобнее править формой
+(кнопка `settings` в карточке модуля), JSON-редактор остаётся для advanced.
 
 ## Семантика hot-reload
 

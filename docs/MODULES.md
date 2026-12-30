@@ -63,11 +63,38 @@ type Metrics interface {
 NaN/Inf отбрасываются, вызов защищён таймаутом 3 с и recover, как `Widget`.
 Реализован у `system`, `storage`, `systemd` и у плагина-примера `echo` (`echo.pings`).
 
+## Схема настроек (`api.Schema`)
+
+Опциональный интерфейс: модуль описывает свои settings, ядро отдаёт описание UI-форме
+и валидирует по нему `PUT /api/config`.
+
+```go
+type Field struct {
+    Key, Label, Help string
+    Type             string   // string | bool | int | duration | list | secret
+    Default          string
+    Options          []string // фиксированный выбор вместо свободного ввода
+}
+type Schema interface {
+    Settings() []Field
+}
+```
+
+- `GET /api/modules/{name}/schema` → JSON-массив `Field` (404, если модуля нет или он не реализует `Schema`);
+  в `GET /api/modules` у таких модулей `has_schema: true`, в карточке появляется кнопка **settings**.
+- UI рисует форму (bool → select default/true/false, Options → select, secret → password),
+  сохраняет через `PUT /api/config` (читает текущий конфиг, меняет только `settings` выбранного модуля, кладёт обратно — чужие ключи и `rules` не теряются).
+- Валидация в ядре: для известных полей проверяются тип (`bool`, `int`, `duration`) и `Options`;
+  пустое значение = «не задано» (модуль берёт свой default). Неизвестные ключи и неизвестные типы не блокируют сохранение.
+  Ошибка → `400 {"error":"modules.alerts.settings.repeat_after: must be a duration like 30m or 10s"}`.
+- Модуль по-прежнему читает значения через `Host.Setting` / `Host.SettingBool`.
+- Пока `Schema` реализуют `alerts`, `systemd`, `docker`, `smart`. JSON-редактор на странице Settings остаётся как advanced.
+
 ## Версия контракта
 
-`api.ContractVersion` сейчас `2` (в 2 добавлены `Host.Metrics`, `Host.Rules`, `Host.Events`, тип `api.Rule`,
-`api.Event` и опциональный интерфейс `api.Metrics`). Плагин `.so`, собранный против старой версии,
-надо пересобрать — это правило было и до 2, но после обновления контракта обязательно.
+`api.ContractVersion` сейчас `3` (в 2 добавлены `Host.Metrics`, `Host.Rules`, `Host.Events`, типы `api.Rule`,
+`api.Event` и опциональный интерфейс `api.Metrics`; в 3 — `api.Schema` и `api.Field`). Плагин `.so`,
+собранный против старой версии, надо пересобрать — это правило было и до 2, но после обновления контракта обязательно.
 
 ## Роуты
 

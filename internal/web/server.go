@@ -43,6 +43,7 @@ func New(h *hub.Hub, s *config.Store, l *logbuf.Buffer, version string, auth *Au
 	mux.HandleFunc("POST /api/login", srv.handleLogin)
 	mux.HandleFunc("POST /api/logout", srv.handleLogout)
 	mux.HandleFunc("GET /api/modules", srv.handleModules)
+	mux.HandleFunc("GET /api/modules/{name}/schema", srv.handleModuleSchema)
 	mux.HandleFunc("POST /api/modules/{name}/{op}", srv.handleModuleOp)
 	mux.HandleFunc("GET /api/widgets", srv.handleWidgets)
 	mux.HandleFunc("GET /api/logs", srv.handleLogs)
@@ -229,6 +230,10 @@ func (s *Server) handleConfigPut(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&next); err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err))
+		return
+	}
+	if err := s.validateConfig(next); err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody(err))
 		return
 	}

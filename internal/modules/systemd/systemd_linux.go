@@ -73,6 +73,16 @@ func (m *Module) Init(h api.Host) error {
 	return nil
 }
 
+// Settings describes the module's config.json settings for the UI form.
+func (m *Module) Settings() []api.Field {
+	return []api.Field{
+		{Key: "allow_control", Label: "Allow control", Type: "bool", Default: "false",
+			Help: "allow start/stop/restart for allowlisted units"},
+		{Key: "units", Label: "Allowed units", Type: "list", Default: "",
+			Help: "comma-separated unit names, e.g. nginx.service,ssh.service"},
+	}
+}
+
 func (m *Module) Start(ctx context.Context) error {
 	m.mu.Lock()
 	m.state = api.Status{State: "running", Since: time.Now()}

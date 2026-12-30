@@ -383,6 +383,32 @@ curl -s localhost:7777/api/mod/echo/ping
 
 ---
 
+## GET /api/modules/{name}/schema
+
+Описание настроек модуля для UI-формы (модуль реализует опциональный `api.Schema`):
+
+```bash
+curl -s localhost:7777/api/modules/alerts/schema | jq
+```
+
+```json
+[
+  { "key": "webhook_url", "label": "Webhook URL", "help": "generic webhook: JSON payload POSTed on every alert", "type": "string" },
+  { "key": "telegram_token", "label": "Telegram bot token", "help": "Token from @BotFather", "type": "secret" },
+  { "key": "repeat_after", "label": "Repeat after", "help": "dedup window: the same alert is sent at most once per window",
+    "type": "duration", "default": "30m" }
+]
+```
+
+`type`: `string | bool | int | duration | list | secret`; `options` (если задан) — фиксированный выбор.
+404 — модуля нет или он не реализует `Schema`. В `GET /api/modules` признак — `has_schema: true`.
+
+`PUT /api/config` валидирует `modules.<name>.settings` по этой схеме до сохранения: типы и `options` известных
+полей обязательны, пустое значение = «не задано», неизвестные ключи сохраняются как есть.
+Ошибка → `400 {"error":"modules.systemd.settings.allow_control: must be true or false"}`.
+
+---
+
 ## GET /metrics (Prometheus)
 
 Текстовый формат Prometheus 0.0.4, `Content-Type: text/plain; version=0.0.4`.

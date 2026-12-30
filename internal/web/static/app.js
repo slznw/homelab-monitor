@@ -94,6 +94,7 @@ function toast(msg, bad = false) {
 
 const state = { route: '', timer: 0, es: null };
 const openPanels = new Set();
+const openSettings = new Set();
 
 function row(label, value, hint) {
   return el('div', { class: 'row' },
@@ -239,6 +240,7 @@ function renderModules() {
     try {
       const mods = await api('/api/modules');
       meta.textContent = `${mods.filter((m) => m.state === 'running').length} running of ${mods.length}`;
+      if (openSettings.size) return; // do not wipe a form the user is editing
       list.replaceChildren(...mods.map(moduleCard));
       for (const card of list.children) {
         const name = card.dataset.module;
@@ -262,6 +264,9 @@ function moduleCard(m) {
       el('span', { class: 'spacer' }),
       el('button', { class: 'btn', onclick: () => flip(m) }, m.enabled ? 'disable' : 'enable'),
       el('button', { class: 'btn ghost', onclick: () => restart(m) }, 'restart'),
+      m.has_schema
+        ? el('button', { class: 'btn ghost', onclick: () => toggleSettings(m.name) }, 'settings')
+        : null,
       m.has_panel
         ? el('button', { class: 'btn ghost', onclick: () => togglePanel(m.name) }, 'panel')
         : null),
@@ -311,6 +316,108 @@ async function loadPanel(box, name) {
   } catch (e) {
     box.innerHTML = `<p class="crit">${escapeHTML(e.message)}</p>`;
   }
+}
+
+/* --- per-module settings form (from api.Schema) --------------------------- */
+
+function toggleSettings(name) {
+  if (openSettings.has(name)) openSettings.delete(name);
+  else openSettings.add(name);
+
+  const card = document.querySelector(`[data-module="${CSS.escape(name)}"]`);
+  if (!card) return;
+  const old = card.querySelector('[data-settings]');
+  if (old) old.remove();
+  if (openSettings.has(name)) attachSettings(card, name);
+}
+
+function closeSettings(name) {
+  openSettings.delete(name);
+  const card = document.querySelector(`[data-module="${CSS.escape(name)}"]`);
+  if (!card) return;
+  const box = card.querySelector('[data-settings]');
+  if (box) box.remove();
+}
+
+async function attachSettings(card, name) {
+  const box = el('div', { class: 'mpanel msettings', 'data-settings': name },
+    el('p', { class: 'muted small' }, 'loading settings…'));
+  card.append(box);
+  try {
+    const [fields, cfg] = await Promise.all([
+      api(`/api/modules/${encodeURIComponent(name)}/schema`),
+      api('/api/config'),
+    ]);
+    const mc = (cfg.modules && cfg.modules[name]) || {};
+    box.replaceChildren(settingsForm(name, fields, { ...(mc.settings || {}) }));
+  } catch (e) {
+    box.replaceChildren(el('p', { class: 'crit small' }, e.message));
+  }
+}
+
+function settingsForm(name, fields, current) {
+  const inputs = new Map();
+  const rows = fields.map((f) => {
+    const val = current[f.key] !== undefined ? String(current[f.key]) : '';
+    let input;
+    if (f.type === 'bool' && !(f.options && f.options.length)) {
+      input = el('select', { class: 'sel' },
+        el('option', { value: '' }, '(default' + (f.default ? ': ' + f.default : '') + ')'),
+        el('option', { value: 'true' }, 'true'),
+        el('option', { value: 'false' }, 'false'));
+      input.value = val;
+    } else if (f.options && f.options.length) {
+      input = el('select', { class: 'sel' },
+        el('option', { value: '' }, '(default' + (f.default ? ': ' + f.default : '') + ')'),
+        ...f.options.map((o) => el('option', { value: o }, o)));
+      input.value = val;
+    } else {
+      input = el('input', {
+        class: 'inp',
+        type: f.type === 'secret' ? 'password' : 'text',
+        placeholder: f.default ? 'default: ' + f.default : '',
+        value: val,
+        spellcheck: 'false',
+        autocomplete: f.type === 'secret' ? 'new-password' : 'off',
+      });
+    }
+    inputs.set(f.key, input);
+    return el('label', { class: 'field' },
+      el('span', { class: 'flabel' },
+        f.label || f.key,
+        f.label && f.label !== f.key ? el('code', {}, f.key) : null),
+      input,
+      f.help ? el('span', { class: 'muted small' }, f.help) : null);
+  });
+
+  const msg = el('span', { class: 'muted small' });
+  const save = el('button', {
+    class: 'btn',
+    onclick: async () => {
+      msg.textContent = 'saving…';
+      try {
+        const cfg = await api('/api/config');
+        if (!cfg.modules) cfg.modules = {};
+        const mc = cfg.modules[name] || { enabled: false };
+        const settings = { ...(mc.settings || {}) };
+        for (const [k, input] of inputs) settings[k] = input.value;
+        cfg.modules[name] = { ...mc, settings };
+        await api('/api/config', { method: 'PUT', body: cfg });
+        toast(`${name} settings saved`);
+        closeSettings(name);
+      } catch (e) {
+        msg.textContent = e.message;
+        toast(e.message, true);
+      }
+    },
+  }, 'save');
+
+  return el('div', { class: 'settingsgrid' },
+    ...rows,
+    el('div', { class: 'actions' },
+      save,
+      el('button', { class: 'btn ghost', onclick: () => closeSettings(name) }, 'close'),
+      msg));
 }
 
 /* module panels can ask for an action with data-hl-action + data-hl-body */
@@ -432,6 +539,7 @@ function routeName() {
 function nav() {
   if (state.es) { state.es.close(); state.es = null; }
   if (state.timer) { clearInterval(state.timer); state.timer = 0; }
+  openSettings.clear();
 
   const name = routeName();
   state.route = name;
