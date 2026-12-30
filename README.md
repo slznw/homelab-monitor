@@ -26,6 +26,7 @@ file-backed страницы бинарника. В `docker stats` тот же �
 - **systemd** — список сервисов, управление только для явно разрешённых юнитов.
 - **Storage** — RAID (mdstat), ZFS и Btrfs, только чтение: статус, деградация, resync.
 - **Alerts** — правила на метрики и события (`modules.alerts.rules`), доставка в generic webhook / ntfy / Telegram, дедупликация и ретраи.
+- **Prometheus** — `GET /metrics`: ядро + метрики модулей (`homelab_system_cpu_percent`, …), под тем же токеном, если включён `-token-file`.
 
 Модули двух видов:
 
@@ -94,6 +95,7 @@ docs/                   DEPLOY.md, CONFIG.md, MODULES.md
 | ANY | `/api/mod/{name}/{path}` | роут самого модуля |
 | POST | `/api/login` | обмен токена на HttpOnly cookie (когда включён `-token-file`) |
 | POST | `/api/logout` | сброс cookie |
+| GET | `/metrics` | Prometheus-формат: ядро + метрики модулей |
 
 ## Безопасность
 

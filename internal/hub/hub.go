@@ -547,6 +547,12 @@ func cloneMetrics(in map[string]float64) map[string]float64 {
 	return out
 }
 
+// Metrics returns the cached metrics snapshot (see host.Metrics); exported
+// for the Prometheus /metrics handler.
+func (h *Hub) Metrics() map[string]float64 {
+	return h.metricsSnapshot()
+}
+
 func (i *Instance) moduleMetrics() (map[string]float64, bool) {
 	i.mu.Lock()
 	m, running := i.module, i.state == "running"

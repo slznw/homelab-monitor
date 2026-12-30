@@ -383,6 +383,52 @@ curl -s localhost:7777/api/mod/echo/ping
 
 ---
 
+## GET /metrics (Prometheus)
+
+Текстовый формат Prometheus 0.0.4, `Content-Type: text/plain; version=0.0.4`.
+Если включён `-token-file`, `/metrics` закрыт так же, как `/api/*` (`Authorization: Bearer <token>`
+или cookie; Prometheus умеет `bearer_token_file`). Без `-token-file` — открыт.
+
+```bash
+curl -s -H 'Authorization: Bearer <token>' localhost:7777/metrics
+```
+
+```
+# HELP homelab_up Whether the homelab-monitor process is up.
+# TYPE homelab_up gauge
+homelab_up 1
+# HELP homelab_build_info Build information.
+# TYPE homelab_build_info gauge
+homelab_build_info{version="0.2.0",go="go1.27.4"} 1
+# HELP homelab_uptime_seconds Process uptime in seconds.
+# TYPE homelab_uptime_seconds gauge
+homelab_uptime_seconds 312.5
+# HELP homelab_module_up Whether a module is running (1) or not (0).
+# TYPE homelab_module_up gauge
+homelab_module_up{module="alerts"} 1
+homelab_module_up{module="system"} 1
+homelab_system_cpu_percent 1.25
+homelab_system_disk_used_pct 83.5
+homelab_systemd_units_failed 0
+```
+
+Метрики модулей — тот же снимок, что у `alerts` (`api.Metrics`), ключ `<module>.<key>`
+превращается в `homelab_<module>_<key>` (всё, что не `[a-zA-Z0-9_]`, — в `_`).
+Метрики собираются не чаще раза в 5 секунд (общий кэш снимка).
+
+Пример scrape-конфига Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: homelab-monitor
+    static_configs:
+      - targets: ["srv01.lan:7777"]
+    authorization:
+      credentials_file: /etc/prometheus/homelab.token
+```
+
+---
+
 ## Проверка «живой ли сервис»
 
 ```bash

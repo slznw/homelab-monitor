@@ -58,10 +58,12 @@ func TestTokenAndCookieDerivation(t *testing.T) {
 func TestMiddlewareOpenWithoutAuth(t *testing.T) {
 	var a *Auth // nil: auth disabled
 	h := a.Middleware(okHandler())
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://lan/api/status", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("open mode blocked: %d", rec.Code)
+	for _, target := range []string{"http://lan/api/status", "http://lan/metrics"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("open mode blocked %s: %d", target, rec.Code)
+		}
 	}
 }
 
@@ -100,6 +102,9 @@ func TestMiddlewareCredentialMatrix(t *testing.T) {
 		{name: "logout exempt", method: "POST", target: "http://lan/api/logout", want: 200},
 		{name: "static exempt", method: "GET", target: "http://lan/app.js", want: 200},
 		{name: "module route guarded", method: "GET", target: "http://lan/api/mod/alerts/status", want: 401},
+		{name: "metrics guarded", method: "GET", target: "http://lan/metrics", want: 401},
+		{name: "metrics bearer", method: "GET", target: "http://lan/metrics", bearer: "topsecret", want: 200},
+		{name: "metrics cookie", method: "GET", target: "http://lan/metrics", cookie: a.CookieValue(), want: 200},
 	}
 
 	for _, c := range cases {

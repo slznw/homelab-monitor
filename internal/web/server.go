@@ -50,6 +50,7 @@ func New(h *hub.Hub, s *config.Store, l *logbuf.Buffer, version string, auth *Au
 	mux.HandleFunc("GET /api/config", srv.handleConfigGet)
 	mux.HandleFunc("PUT /api/config", srv.handleConfigPut)
 	mux.HandleFunc("/api/mod/{name}/{rest...}", srv.handleModule)
+	mux.HandleFunc("GET /metrics", srv.handleMetrics)
 	mux.Handle("/", srv.handleStatic())
 
 	return recoverMW(auth.Middleware(mux))

@@ -67,13 +67,13 @@ func (a *Auth) authorize(r *http.Request) (viaCookie, ok bool) {
 	return false, false
 }
 
-// Middleware guards /api/* except login/logout. Cookie-authenticated unsafe
+// Middleware guards /api/* and /metrics except login/logout. Cookie-authenticated unsafe
 // methods additionally require Origin (or Referer) to match Host: the cookie
 // is SameSite=Strict, this is the second CSRF layer.
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a == nil || !strings.HasPrefix(r.URL.Path, "/api/") ||
-			r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
+		guarded := strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/metrics"
+		if a == nil || !guarded || r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
 			next.ServeHTTP(w, r)
 			return
 		}
