@@ -18,14 +18,24 @@ Free, simple, lightweight monitor for homelabs. Runs on GOlang. Plugins support!
 Heap — это то, что реально занимает приложение; RSS плавает от того, как ОС/контейнер считает
 file-backed страницы бинарника. В `docker stats` тот же процесс — ~6 MiB.
 
+<img width="1917" height="909" alt="image" src="https://github.com/user-attachments/assets/7128c225-6b4e-4bf5-96c2-871fb4fa6783" />
+
 ## Что уже есть
 
 - **Dashboard** — CPU, RAM, swap, диск, сеть, load, uptime с `/proc`, обновление каждые 2 с;
   в карточке System — sparkline CPU/RAM за 5 минут или час (голый SVG, без библиотек).
 - **Modules** — список модулей, состояние, enable/disable/restart, панель модуля прямо в карточке.
+  <img width="1919" height="912" alt="image" src="https://github.com/user-attachments/assets/1ddd7e4a-f6a3-4038-af36-f8d57fde65d1" />
+  
 - **Settings** — правка `config.json` из UI с валидацией и hot-apply.
+  <img width="1919" height="909" alt="image" src="https://github.com/user-attachments/assets/009824b2-e53a-4274-be14-f25213421bbc" />
+  
 - **Logs** — кольцевой буфер в памяти + SSE-стрим, фильтр по уровню, ничего не пишется на диск.
+  <img width="1918" height="913" alt="image" src="https://github.com/user-attachments/assets/3076d9ab-a7cd-47cc-bd2c-18d7937cb61f" />
+  
 - **systemd** — список сервисов, управление только для явно разрешённых юнитов.
+  <img width="1919" height="912" alt="image" src="https://github.com/user-attachments/assets/f3523458-372b-4245-a32e-652e436ab36d" />
+  
 - **Storage** — RAID (mdstat), ZFS и Btrfs, только чтение: статус, деградация, resync.
 - **Alerts** — правила на метрики и события (`modules.alerts.rules`), доставка в generic webhook / ntfy / Telegram, дедупликация и ретраи.
 - **Prometheus** — `GET /metrics`: ядро + метрики модулей (`homelab_system_cpu_percent`, …), под тем же токеном, если включён `-token-file`.
