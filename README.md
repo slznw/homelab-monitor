@@ -18,14 +18,25 @@ binary 7 MB (stripped) · heap 0.5–1.5 MB · RSS 8–17 MB (how it's counted) 
 Heap is what the app actually occupies; RSS fluctuates depending on how the OS/container counts
 file-backed pages of the binary. In `docker stats` the same process shows ~6 MiB.
 
+<img width="1917" height="909" alt="image" src="https://github.com/user-attachments/assets/7128c225-6b4e-4bf5-96c2-871fb4fa6783" />
+
+
 ## What's already here
 
 - **Dashboard** — CPU, RAM, swap, disk, net, load, uptime from `/proc`, refreshed every 2 s;
   the System card has CPU/RAM sparklines for 5 minutes or an hour (bare SVG, no libraries).
 - **Modules** — module list, state, enable/disable/restart, module panel right inside the card.
+  <img width="1919" height="912" alt="image" src="https://github.com/user-attachments/assets/1ddd7e4a-f6a3-4038-af36-f8d57fde65d1" />
+
 - **Settings** — editing `config.json` from the UI with validation and hot-apply.
+  <img width="1919" height="909" alt="image" src="https://github.com/user-attachments/assets/009824b2-e53a-4274-be14-f25213421bbc" />
+
 - **Logs** — in-memory ring buffer + SSE stream, level filter, nothing is written to disk.
+  <img width="1918" height="913" alt="image" src="https://github.com/user-attachments/assets/3076d9ab-a7cd-47cc-bd2c-18d7937cb61f" />
+
 - **systemd** — service list, control only for explicitly allowed units.
+  <img width="1919" height="912" alt="image" src="https://github.com/user-attachments/assets/f3523458-372b-4245-a32e-652e436ab36d" />
+
 - **Storage** — RAID (mdstat), ZFS and Btrfs, read-only: status, degradation, resync.
 - **Alerts** — rules on metrics and events (`modules.alerts.rules`), delivery to generic webhook / ntfy / Telegram, dedup and retries.
 - **Prometheus** — `GET /metrics`: core + module metrics (`homelab_system_cpu_percent`, …), behind the same token if `-token-file` is set.
