@@ -1,0 +1,249 @@
+# HTTP API
+
+Всё, что умеет сервер. Аутентификации нет: кто дотянулся до порта — тот и хозяин.
+
+Базовый формат ошибок — всегда JSON:
+
+```json
+{"error": "unknown module \"foo\""}
+```
+
+Коды: `400` — плохой запрос/входные данные, `403` — запрещено настройками,
+`404` — нет модуля/роута, `405` — не тот метод, `500`/`502` — сбой внутри.
+
+---
+
+## GET /api/status
+
+```bash
+curl -s localhost:7777/api/status | jq
+```
+
+```json
+{
+  "version": "0.1.0",
+  "go": "go1.27.4",
+  "started": "2026-11-15T09:50:46Z",
+  "uptime": "8m3s",
+  "listen": "0.0.0.0:7777",
+  "mem": { "heap_alloc": 1677721, "sys": 15099494, "num_gc": 4 },
+  "modules": { "total": 3, "running": 2 }
+}
+```
+
+`mem.heap_alloc` — то, что реально занято приложением (не RSS).
+
+---
+
+## GET /api/modules
+
+```bash
+curl -s localhost:7777/api/modules | jq
+```
+
+```json
+[
+  {
+    "name": "echo",
+    "description": "Reference plugin: widget, panel and a JSON route",
+    "source": "plugin:echo.so",
+    "enabled": true,
+    "state": "running",
+    "since": "2026-11-15T09:50:46Z",
+    "has_panel": true
+  },
+  {
+    "name": "systemd",
+    "description": "systemd services: list state, optional start/stop/restart for allowlisted units",
+    "source": "builtin",
+    "enabled": false,
+    "state": "stopped",
+    "since": "0001-01-01T00:00:00Z",
+    "has_panel": false
+  }
+]
+```
+
+- `source`: `builtin` либо `plugin:<файл>`.
+- `state`: `running` | `stopped` | `error`.
+- `message` появляется только когда есть что сказать (ошибка, сообщение модуля).
+- `has_panel`: есть ли роут `panel` (иначе кнопка «panel» в UI не рисуется).
+
+---
+
+## POST /api/modules/{name}/{op}
+
+`op` = `enable` | `disable` | `restart`.
+
+```bash
+curl -sX POST localhost:7777/api/modules/systemd/enable
+# {"ok":true}
+```
+
+`enable`/`disable` **пишут `config.json`** (то же, что правка файла руками).
+`restart` конфиг не трогает, просто stop → start.
+
+---
+
+## GET /api/widgets
+
+```bash
+curl -s localhost:7777/api/widgets | jq
+```
+
+```json
+[
+  {
+    "module": "system",
+    "title": "System",
+    "rows": [
+      { "label": "CPU",    "value": "0.0%",                "hint": "ok" },
+      { "label": "RAM",    "value": "831.7 MiB / 7.7 GiB", "hint": "ok" },
+      { "label": "Disk /", "value": "59.0 GiB / 1006.9 GiB","hint": "ok" },
+      { "label": "Net",    "value": "rx 0 B/s  tx 0 B/s" },
+      { "label": "Uptime", "value": "0h 13m" }
+    ]
+  }
+]
+```
+
+`hint` — `ok` | `warn` | `crit` | отсутствует. В UI это цвет значения.
+
+Виджет, который не уложился в 3 секунды, в ответ не попадает (не ошибка, просто нет карточки).
+
+---
+
+## GET /api/logs?limit=N
+
+```bash
+curl -s 'localhost:7777/api/logs?limit=3' | jq
+```
+
+```json
+[
+  { "seq": 12, "time": "2026-11-15T09:50:46Z", "level": "info",
+    "module": "core", "message": "listening on http://0.0.0.0:7777" },
+  { "seq": 13, "time": "2026-11-15T09:50:49Z", "level": "info",
+    "module": "echo", "message": "started", "fields": { "greeting": "hello" } }
+]
+```
+
+`limit` по умолчанию 200, больше размера кольца не отдаст. `fields` появляется, если модуль
+передал пары ключ-значение в логгер.
+
+---
+
+## GET /api/logs/stream (SSE)
+
+```bash
+curl -N localhost:7777/api/logs/stream
+```
+
+```
+data: {"seq":14,"time":"...","level":"info","module":"system","message":"sampler started"}
+
+: ping
+
+```
+
+- при подключении реплеится последние 100 записей;
+- `: ping` каждые 20 секунд — keep-alive;
+- заголовки `Cache-Control: no-cache`, `X-Accel-Buffering: no`;
+- фильтрация по уровню — на клиенте (всё равно всё приходит).
+
+---
+
+## GET /api/config
+
+Текущий конфиг целиком (с учётом `-listen`/`-plugins` оверрайдов этого запуска).
+
+## PUT /api/config
+
+```bash
+curl -sX PUT localhost:7777/api/config \
+  -H 'Content-Type: application/json' \
+  --data @config.json
+```
+
+- тело ≤ 1 МиБ, неизвестные ключи **отклоняются** (`DisallowUnknownFields`) — опечатка в ключе
+  даст 400, а не тихо проигнорируется;
+- конфиг нормализуется (клэмпы) и пишется атомарно;
+- ответ — сохранённый конфиг;
+- применение: `listen`/`plugins_dir`/`log_buffer` требуют рестарта, остальное — сразу.
+
+---
+
+## /api/mod/{name}/{path}
+
+Прозрачная передача в модуль. Доступно только пока модуль `running`.
+
+### system
+
+```bash
+curl -s localhost:7777/api/mod/system/snapshot | jq
+```
+
+```json
+{
+  "at": "2026-11-15T10:03:41Z",
+  "hostname": "srv01", "kernel": "6.18.0-1-amd64",
+  "uptime_sec": 780.4, "load": [0.06, 0.23, 0.30], "cpu_cores": 12,
+  "cpu_percent": 0.04,
+  "mem_total": 8286650368, "mem_used": 872005632,
+  "swap_total": 2147483648, "swap_used": 0,
+  "disk_path": "/", "disk_total": 1081101176832, "disk_used": 63350767616,
+  "net_rx_total": 195078, "net_tx_total": 188863,
+  "net_rx_rate": 12.4, "net_tx_rate": 3.1
+}
+```
+
+Все размеры — байты, `*_rate` — байты в секунду, `load` — три значения loadavg.
+
+```bash
+curl -s localhost:7777/api/mod/system/panel    # HTML-фрагмент для UI
+```
+
+### systemd
+
+```bash
+curl -s localhost:7777/api/mod/systemd/units | jq '.[0:3]'
+```
+
+```json
+[
+  { "name": "nginx.service", "load": "loaded", "active": "active", "sub": "running",
+    "description": "A high performance web server" }
+]
+```
+
+Список кэшируется на 10 секунд.
+
+Действие:
+
+```bash
+curl -sX POST localhost:7777/api/mod/systemd/action \
+  -H 'Content-Type: application/json' \
+  -d '{"unit":"nginx.service","action":"restart"}'
+# {"ok":true,"output":""}
+```
+
+Проверки по порядку: `allow_control` (403) → юнит в allowlist (403) → имя по regex (400) →
+`action` ∈ {start,stop,restart} (400). Ошибка `systemctl` → 502 с полем `output`.
+
+### echo (референсный плагин)
+
+```bash
+curl -s localhost:7777/api/mod/echo/ping
+# {"pong":true,"hits":3}
+```
+
+---
+
+## Проверка «живой ли сервис»
+
+```bash
+curl -fsS localhost:7777/api/status >/dev/null && echo up
+```
+
+Отдельного `/healthz` нет. Для systemd-юнита достаточно `Restart=on-failure` — процесс падает
+только при занятом порте или битом конфиге на старте.

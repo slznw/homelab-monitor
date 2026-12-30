@@ -1,0 +1,24 @@
+# build artifacts
+/bin/
+/plugins/
+*.so
+*.exe
+*.test
+*.out
+coverage.*
+
+# local config and secrets — keep config.example.json in the repo instead
+config.json
+*.local.json
+.env
+.env.*
+
+# editors
+.idea/
+.vscode/
+*.swp
+*~
+
+# os junk
+.DS_Store
+Thumbs.db

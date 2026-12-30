@@ -1,0 +1,8 @@
+# Normalise line endings in the repo, keep them LF everywhere.
+* text=auto eol=lf
+
+# binaries and generated stuff stay untouched
+*.so binary
+*.exe binary
+bin/** binary
+plugins/** binary

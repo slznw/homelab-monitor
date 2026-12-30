@@ -1,0 +1,23 @@
+{
+  "listen": "0.0.0.0:7777",
+  "plugins_dir": "plugins",
+  "log_buffer": 500,
+  "modules": {
+    "system": {
+      "enabled": true
+    },
+    "systemd": {
+      "enabled": true,
+      "settings": {
+        "allow_control": "false",
+        "units": "nginx.service,ssh.service"
+      }
+    },
+    "echo": {
+      "enabled": false,
+      "settings": {
+        "greeting": "hello from a .so"
+      }
+    }
+  }
+}

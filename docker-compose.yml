@@ -1,0 +1,15 @@
+services:
+  homelab-monitor:
+    build:
+      context: .
+      args:
+        VERSION: "0.1.0"
+    image: homelab-monitor:dev
+    container_name: homelab-monitor
+    ports:
+      - "7777:7777"
+    restart: unless-stopped
+    # The UI writes config.json inside the container. Mount it if edits made in
+    # the browser should survive `docker compose down`:
+    # volumes:
+    #   - ./config.json:/etc/homelab-monitor/config.json

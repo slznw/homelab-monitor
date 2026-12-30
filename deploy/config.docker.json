@@ -1,0 +1,23 @@
+{
+  "listen": "0.0.0.0:7777",
+  "plugins_dir": "/opt/homelab-monitor/plugins",
+  "log_buffer": 500,
+  "modules": {
+    "system": {
+      "enabled": true
+    },
+    "systemd": {
+      "enabled": false,
+      "settings": {
+        "allow_control": "false",
+        "units": ""
+      }
+    },
+    "echo": {
+      "enabled": true,
+      "settings": {
+        "greeting": "hello from a .so inside docker"
+      }
+    }
+  }
+}

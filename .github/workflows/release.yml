@@ -1,0 +1,48 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # core and plugin are built in the same job, same toolchain, same flags:
+      # a Go plugin only loads into a binary built exactly the same way.
+      - name: build core
+        run: make linux VERSION="${GITHUB_REF_NAME#v}"
+
+      - name: build reference plugin
+        run: make plugins
+
+      - name: package
+        run: |
+          set -euo pipefail
+          name="homelab-monitor_${GITHUB_REF_NAME}_linux-amd64"
+          mkdir -p "dist/$name/plugins"
+          cp bin/homelab-monitor-linux-amd64 "dist/$name/homelab-monitor"
+          cp plugins/echo.so "dist/$name/plugins/echo.so"
+          cp config.example.json deploy/homelab-monitor.service deploy/50-homelab-monitor.rules "dist/$name/"
+          tar -C dist -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            homelab-monitor_*_linux-amd64.tar.gz \
+            homelab-monitor_*_linux-amd64.tar.gz.sha256 \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes

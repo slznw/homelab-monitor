@@ -1,0 +1,110 @@
+# homelab-monitor
+
+Free, simple, lightweight monitor for homelabs. Runs on GOlang. Plugins support!
+
+[![ci](https://github.com/slznw/homelab-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/slznw/homelab-monitor/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/slznw/homelab-monitor?include_prereleases&sort=semver)](https://github.com/slznw/homelab-monitor/releases)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Мониторинг и управление домашним сервером: один бинарник, встроенный веб-интерфейс, модульная начинка.
+Целевая система — Debian/Ubuntu server.
+
+```
+бинарник 7 МБ (stripped) · heap 0.5–1.5 МБ · RSS 8–17 МБ (как считать) · 0 внешних зависимостей
+```
+
+Heap — это то, что реально занимает приложение; RSS плавает от того, как ОС/контейнер считает
+file-backed страницы бинарника. В `docker stats` тот же процесс — ~6 MiB.
+
+## Что уже есть
+
+- **Dashboard** — CPU, RAM, swap, диск, сеть, load, uptime с `/proc`, обновление каждые 2 с.
+- **Modules** — список модулей, состояние, enable/disable/restart, панель модуля прямо в карточке.
+- **Settings** — правка `config.json` из UI с валидацией и hot-apply.
+- **Logs** — кольцевой буфер в памяти + SSE-стрим, фильтр по уровню, ничего не пишется на диск.
+- **systemd** — список сервисов, управление только для явно разрешённых юнитов.
+
+Модули двух видов:
+
+| вид | как добавить | цена |
+|---|---|---|
+| встроенный | пакет в `internal/modules/...` + blank import | 0 |
+| плагин `.so` | файл в `plugins_dir`, подхват на лету | копия runtime в памяти |
+
+## Быстрый старт в Docker (тест)
+
+```bash
+docker compose up --build          # http://localhost:7777
+```
+
+Образ собирается в два этапа: `golang:1.27-bookworm` (cgo + reference-плагин `echo.so`
+тем же toolchain'ом) → `debian:bookworm-slim`, non-root, конфиг из `deploy/config.docker.json`.
+Внутри контейнера модуль `system` работает (`/proc` общий), `systemd` выключен — pid 1 там
+не systemd, управлять нечем.
+
+## Сборка напрямую
+
+Клонируем и собираем на самой машине (Debian/Ubuntu), нужен `golang` >= 1.22 и `build-essential`:
+
+```bash
+sudo apt install -y golang build-essential
+git clone https://github.com/slznw/homelab-monitor.git
+cd homelab-monitor
+make build        # bin/homelab-monitor, cgo включён: нужен для плагинов
+make plugins      # plugins/echo.so, пример
+```
+
+Запуск:
+
+```bash
+./bin/homelab-monitor -config config.json
+# http://<host>:7777
+```
+
+При первом старте `config.json` создаётся сам, с включёнными `system` и `systemd` (только чтение).
+
+## Структура
+
+```
+cmd/homelab-monitor/    main: флаги, сигналы, http.Server
+internal/config/        config.json: загрузка, валидация, атомарная запись, watch
+internal/logbuf/        кольцевой лог + подписчики SSE
+internal/hub/           реестр модулей, lifecycle, плагины
+internal/web/           HTTP API + встроенный UI (go:embed)
+internal/modules/       встроенные модули: system, systemd
+pkg/api/                контракт модуля (единственный импорт для сторонних модулей)
+examples/echo-module/   референсный плагин, отдельный go.mod
+docs/                   DEPLOY.md, CONFIG.md, MODULES.md
+```
+
+## API
+
+| метод | путь | что делает |
+|---|---|---|
+| GET | `/api/status` | версия, uptime, listen, heap/sys, счётчик модулей |
+| GET | `/api/modules` | список модулей с состоянием |
+| POST | `/api/modules/{name}/enable\|disable\|restart` | управление модулем |
+| GET | `/api/widgets` | карточки dashboard от запущенных модулей |
+| GET | `/api/logs?limit=N` | последние записи лога |
+| GET | `/api/logs/stream` | SSE-поток лога |
+| GET/PUT | `/api/config` | чтение/запись конфига |
+| ANY | `/api/mod/{name}/{path}` | роут самого модуля |
+
+## Безопасность
+
+Аутентификации нет — по задумке: LAN-only. Наружу не выставлять, либо ставить reverse-proxy
+с TLS и basic-auth перед ним. Подробности и харденинг systemd-юнита — в [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Документация
+
+- [docs/DEPLOY.md](docs/DEPLOY.md) — развёртывание на Debian/Ubuntu, юнит, права на systemctl, reverse-proxy.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — как устроен код: слои, карта файлов, потоки данных, локи, отказы.
+- [docs/API.md](docs/API.md) — все эндпоинты с примерами JSON и curl.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md) — эксплуатация и runbook: симптом → причина → лечение.
+- [docs/CONFIG.md](docs/CONFIG.md) — все ключи конфига и семантика hot-reload.
+- [docs/MODULES.md](docs/MODULES.md) — как писать модули (каркас есть, полный гайд — TODO).
+- [docs/ROADMAP.md](docs/ROADMAP.md) — что предлагаю добавить дальше, с ценой и рисками.
+
+## Лицензия
+
+[MIT](LICENSE).

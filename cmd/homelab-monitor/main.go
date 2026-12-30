@@ -1,0 +1,100 @@
+// Command homelab-monitor serves a small LAN dashboard and module host.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/slznw/homelab-monitor/internal/config"
+	"github.com/slznw/homelab-monitor/internal/hub"
+	"github.com/slznw/homelab-monitor/internal/logbuf"
+	"github.com/slznw/homelab-monitor/internal/web"
+
+	_ "github.com/slznw/homelab-monitor/internal/modules/system"
+	_ "github.com/slznw/homelab-monitor/internal/modules/systemd"
+)
+
+// version is stamped by the Makefile: -X main.version=...
+var version = "dev"
+
+func main() {
+	var (
+		cfgPath = flag.String("config", "config.json", "path to config.json")
+		listen  = flag.String("listen", "", "override listen address for this run only")
+		plugins = flag.String("plugins", "", "override plugins directory for this run only")
+		showVer = flag.Bool("version", false, "print version and exit")
+	)
+	flag.Parse()
+
+	if *showVer {
+		fmt.Println(version)
+		return
+	}
+
+	store, err := config.Open(*cfgPath)
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	cfg := store.Get()
+	if *listen != "" || *plugins != "" {
+		cfg = store.Override(func(c *config.Config) {
+			if *listen != "" {
+				c.Listen = *listen
+			}
+			if *plugins != "" {
+				c.PluginsDir = *plugins
+			}
+		})
+	}
+
+	buf := logbuf.New(cfg.LogBuffer)
+	buf.Add(logbuf.Entry{Level: "info", Module: "core", Message: fmt.Sprintf("homelab-monitor %s starting, config %s", version, store.Path())})
+
+	h := hub.New(store, buf)
+	h.Boot(cfg)
+
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           web.New(h, store, buf, version),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		// no WriteTimeout: the SSE log stream is long-lived
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go store.Watch(ctx, 2*time.Second, func(c config.Config) {
+		buf.Add(logbuf.Entry{Level: "info", Module: "core", Message: "config.json changed on disk, applying"})
+		h.Apply(c)
+	}, func(err error) {
+		buf.Add(logbuf.Entry{Level: "error", Module: "core", Message: "config reload: " + err.Error()})
+	})
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ListenAndServe() }()
+
+	buf.Add(logbuf.Entry{Level: "info", Module: "core", Message: "listening on http://" + cfg.Listen})
+
+	select {
+	case <-ctx.Done():
+		buf.Add(logbuf.Entry{Level: "info", Module: "core", Message: "shutting down"})
+	case err := <-serveErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("listen %s: %v", cfg.Listen, err)
+		}
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+	h.Shutdown()
+}

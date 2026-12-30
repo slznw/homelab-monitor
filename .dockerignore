@@ -1,0 +1,10 @@
+bin/
+plugins/
+config.json
+.git/
+.gitignore
+.github/
+*.md
+docs/
+deploy/homelab-monitor.service
+deploy/50-homelab-monitor.rules

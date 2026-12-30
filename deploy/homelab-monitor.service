@@ -1,0 +1,35 @@
+[Unit]
+Description=homelab-monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=homelab
+Group=homelab
+ExecStart=/usr/local/bin/homelab-monitor -config /etc/homelab-monitor/config.json
+Restart=on-failure
+RestartSec=3
+MemoryMax=64M
+
+# the UI writes config.json back, so /etc/homelab-monitor must stay writable
+ReadWritePaths=/etc/homelab-monitor
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictNamespaces=true
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

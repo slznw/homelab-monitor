@@ -1,0 +1,57 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false # no go.sum, no external deps
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "not gofmt'd:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: vet
+        run: go vet ./...
+
+      - name: test
+        run: go test ./...
+
+      - name: build core (cgo, plugin support)
+        run: make build
+
+      - name: build reference plugin
+        run: make plugins
+
+      - name: cross-compile linux/amd64
+        run: make linux VERSION=0.1.0
+
+      - name: smoke test the binary
+        run: |
+          ./bin/homelab-monitor -version
+          ./bin/homelab-monitor -config /tmp/config.json -listen 127.0.0.1:17777 &
+          pid=$!
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:17777/api/status >/dev/null && break
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:17777/api/status
+          curl -fsS http://127.0.0.1:17777/api/modules
+          kill $pid

@@ -1,0 +1,13 @@
+// /etc/polkit-1/rules.d/50-homelab-monitor.rules
+// Lets the homelab user start/stop/restart a fixed list of units.
+// Keep this list identical to modules.systemd.settings.units in config.json.
+const units = ["nginx.service", "docker.service", "minecraft.service"];
+
+polkit.addRule(function (action, subject) {
+  if (subject.user !== "homelab") return;
+  if (action.id !== "org.freedesktop.systemd1.manage-units") return;
+  if (units.indexOf(action.lookup("unit")) < 0) return;
+  const verb = action.lookup("verb");
+  if (["start", "stop", "restart", "try-restart"].indexOf(verb) < 0) return;
+  return polkit.Result.YES;
+});
