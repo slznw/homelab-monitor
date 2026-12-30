@@ -398,8 +398,9 @@ func parseMD(text string) []MDArray {
 			continue
 		}
 		if mm := mdPairRe.FindStringSubmatch(trimmed); mm != nil {
-			cur.Active, _ = strconv.Atoi(mm[1])
-			cur.Total, _ = strconv.Atoi(mm[2])
+			// mdstat [n/m] is total/active, not active/total
+			cur.Total, _ = strconv.Atoi(mm[1])
+			cur.Active, _ = strconv.Atoi(mm[2])
 		}
 		if fl := mdFlagsRe.FindString(trimmed); fl != "" && strings.Contains(fl, "_") {
 			cur.degraded = true

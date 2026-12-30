@@ -81,3 +81,42 @@ func TestSettingsHashCoversRules(t *testing.T) {
 		t.Fatalf("rules change did not change the hash")
 	}
 }
+
+type schemaMod struct {
+	fakeMod
+	fields []api.Field
+}
+
+func (s *schemaMod) Settings() []api.Field { return s.fields }
+
+func TestHubSchema(t *testing.T) {
+	h := &Hub{insts: map[string]*Instance{}, files: map[string]string{}}
+	fields := []api.Field{{Key: "x", Type: "int"}}
+	h.add(&schemaMod{fakeMod: fakeMod{name: "withschema"}, fields: fields}, "builtin")
+	h.add(&fakeMod{name: "noschema"}, "builtin")
+
+	got, ok := h.Schema("withschema")
+	if !ok || len(got) != 1 || got[0].Key != "x" {
+		t.Fatalf("Schema(withschema) = %+v, %v", got, ok)
+	}
+	if _, ok := h.Schema("noschema"); ok {
+		t.Fatal("module without schema reported ok")
+	}
+	if _, ok := h.Schema("missing"); ok {
+		t.Fatal("missing module reported ok")
+	}
+
+	infos := h.Infos()
+	for _, in := range infos {
+		switch in.Name {
+		case "withschema":
+			if !in.HasSchema {
+				t.Fatal("withschema: has_schema = false")
+			}
+		case "noschema":
+			if in.HasSchema {
+				t.Fatal("noschema: has_schema = true")
+			}
+		}
+	}
+}

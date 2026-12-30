@@ -271,3 +271,8 @@ textarea.json {
   font-size: 12.5px;
 }
 .inp:focus { outline: none; border-color: var(--acc); }
+
+.settingsgrid { display: flex; flex-direction: column; gap: 10px; max-width: 560px; }
+.field { display: flex; flex-direction: column; gap: 3px; }
+.flabel { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.field .inp, .field .sel { width: 100%; }

@@ -41,6 +41,7 @@ type Info struct {
 	Message     string    `json:"message,omitempty"`
 	Since       time.Time `json:"since"`
 	HasPanel    bool      `json:"has_panel"`
+	HasSchema   bool      `json:"has_schema"`
 }
 
 // WidgetOut is a dashboard card tagged with its module.
@@ -547,6 +548,50 @@ func cloneMetrics(in map[string]float64) map[string]float64 {
 	return out
 }
 
+// Metrics returns the cached metrics snapshot (see host.Metrics); exported
+// for the Prometheus /metrics handler.
+func (h *Hub) Metrics() map[string]float64 {
+	return h.metricsSnapshot()
+}
+
+// Schema returns the settings form description of a module that implements
+// api.Schema. ok is false when the module is unknown or has no schema.
+func (h *Hub) Schema(name string) (fields []api.Field, ok bool) {
+	h.mu.RLock()
+	in := h.insts[name]
+	h.mu.RUnlock()
+	if in == nil {
+		return nil, false
+	}
+	in.mu.Lock()
+	m := in.module
+	in.mu.Unlock()
+	sc, isSchema := m.(api.Schema)
+	if !isSchema {
+		return nil, false
+	}
+
+	type res struct {
+		fields []api.Field
+		ok     bool
+	}
+	ch := make(chan res, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				ch <- res{}
+			}
+		}()
+		ch <- res{fields: sc.Settings(), ok: true}
+	}()
+	select {
+	case r := <-ch:
+		return r.fields, r.ok
+	case <-time.After(widgetTimeout):
+		return nil, false
+	}
+}
+
 func (i *Instance) moduleMetrics() (map[string]float64, bool) {
 	i.mu.Lock()
 	m, running := i.module, i.state == "running"
@@ -589,6 +634,7 @@ func (i *Instance) info() Info {
 	if i.routes != nil {
 		_, info.HasPanel = i.routes["panel"]
 	}
+	_, info.HasSchema = i.module.(api.Schema)
 	m, running := i.module, i.state == "running"
 	i.mu.Unlock()
 

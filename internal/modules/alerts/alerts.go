@@ -106,6 +106,24 @@ func (m *Module) Init(h api.Host) error {
 	return nil
 }
 
+// Settings describes the module's config.json settings for the UI form.
+func (m *Module) Settings() []api.Field {
+	return []api.Field{
+		{Key: "webhook_url", Label: "Webhook URL", Type: "string",
+			Help: "generic webhook: JSON payload POSTed on every alert"},
+		{Key: "ntfy_url", Label: "ntfy URL", Type: "string",
+			Help: "topic URL, e.g. https://ntfy.sh/homelab-alerts"},
+		{Key: "telegram_token", Label: "Telegram bot token", Type: "secret",
+			Help: "Token from @BotFather"},
+		{Key: "telegram_chat_id", Label: "Telegram chat id", Type: "string",
+			Help: "target chat; needs telegram_token"},
+		{Key: "telegram_api", Label: "Telegram API base", Type: "string", Default: "https://api.telegram.org",
+			Help: "change only for a self-hosted Bot API server"},
+		{Key: "repeat_after", Label: "Repeat after", Type: "duration", Default: "30m",
+			Help: "dedup window: the same alert is sent at most once per window"},
+	}
+}
+
 func (m *Module) Start(ctx context.Context) error {
 	h := m.host
 
