@@ -18,7 +18,7 @@ Free, simple, lightweight monitor for homelabs. Runs on GOlang. Plugins support!
 Heap — это то, что реально занимает приложение; RSS плавает от того, как ОС/контейнер считает
 file-backed страницы бинарника. В `docker stats` тот же процесс — ~6 MiB.
 
-<img width="1917" height="909" alt="image" src="https://github.com/user-attachments/assets/7128c225-6b4e-4bf5-96c2-871fb4fa6783" />
+<img width="1919" height="912" alt="image" src="https://github.com/user-attachments/assets/6de386fb-77ec-46a1-89b5-6e8caed107a0" />
 
 ## Что уже есть
 
