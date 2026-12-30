@@ -1,421 +1,422 @@
-# Архитектура
+# Architecture
 
-Документ для случая «надо разобраться без меня». Здесь: из чего состоит код, почему именно так,
-что происходит в каждом сценарии и где заканчиваются возможности текущей версии.
+[Русский](ARCHITECTURE_RU.md)
 
-Версия кода на момент написания: 0.1.0. Объём: ~2400 строк Go + ~540 строк статики.
+A document for the case "I need to figure this out without him". It covers: what the code is made of,
+why it is the way it is, what happens in each scenario, and where the current version's limits are.
+
+Code version at the time of writing: 0.1.0. Size: ~2400 lines of Go + ~540 lines of static files.
 
 ---
 
-## 1. Общая картина
+## 1. The big picture
 
 ```
                         ┌──────────────────────────────────────────────┐
-   браузер  ──────────► │  internal/web  (http.ServeMux, recoverMW)     │
+   browser  ──────────► │  internal/web  (http.ServeMux, recoverMW)     │
    (index.html+app.js)  │    /api/status   /api/widgets   /api/logs/... │
                         │    /api/config   /api/mod/{name}/{path}       │
                         └───────┬──────────────┬────────────────┬──────┘
                                 │              │                │
                     ┌───────────▼───┐  ┌───────▼──────┐  ┌──────▼─────────┐
                     │ internal/hub  │  │ logbuf.Buffer│  │ config.Store   │
-                    │ реестр и      │  │ кольцо логов │  │ файл + копия   │
-                    │ lifecycle     │  │ + SSE подпис.│  │ + watch(2s)    │
+                    │ registry and  │  │ log ring     │  │ file + copy    │
+                    │ lifecycle     │  │ + SSE subs   │  │ + watch(2s)    │
                     └───┬───────┬───┘  └──────▲───────┘  └──────┬─────────┘
                         │       │             │                 │
         ┌───────────────▼─┐   ┌─▼─────────────┴──┐   ┌──────────▼─────────┐
-        │ встроенные      │   │ плагины .so      │   │ pkg/api (контракт) │
+        │ built-in        │   │ .so plugins      │   │ pkg/api (contract) │
         │ modules/system  │   │ plugin.Open()    │   │ Module, Host, Logger│
         │ modules/systemd │   │ symbol "Module"  │   └────────────────────┘
         └─────────────────┘   └──────────────────┘
 ```
 
-Правило зависимостей (важно, иначе код сгниёт):
+Dependency rule (important, otherwise the code rots):
 
 ```
-pkg/api          → только stdlib                (импортируется всеми, сам никого)
-internal/*       → stdlib + pkg/api + другие internal
-modules/*        → stdlib + pkg/api  (НИКОГДА internal/*: модуль может быть .so)
-cmd/*            → всё
+pkg/api          → stdlib only                  (imported by everything, imports nobody)
+internal/*       → stdlib + pkg/api + other internal
+modules/*        → stdlib + pkg/api  (NEVER internal/*: a module may be a .so)
+cmd/*            → everything
 ```
 
-Если модулю понадобился `internal/hub` — это признак, что функциональность должна переехать
-в `pkg/api` (новый метод `Host`), а не в импорт.
+If a module needs `internal/hub` — that's a sign the functionality should move
+into `pkg/api` (a new `Host` method), not into an import.
 
 ---
 
-## 2. Карта репозитория
+## 2. Repository map
 
-| файл | строк | за что отвечает |
+| file | lines | what it's responsible for |
 |---|---:|---|
-| `cmd/homelab-monitor/main.go` | 84 | флаги, сборка графа объектов, `http.Server`, сигналы, graceful shutdown |
-| `internal/config/config.go` | 292 | схема конфига, дефолты, клэмпы, атомарная запись, watch по mtime |
-| `internal/logbuf/logbuf.go` | 122 | кольцевой буфер логов, нумерация `Seq`, подписчики SSE |
-| `internal/hub/hub.go` | 537 | реестр модулей, состояния, apply, таймауты, panic-safety, host |
-| `internal/hub/plugins_cgo.go` | 53 | загрузка `.so` (linux + cgo) |
-| `internal/hub/plugins_other.go` | 10 | заглушка: плагины недоступны |
-| `internal/web/server.go` | 218 | роутер, все HTTP-хендлеры, SSE, встроенная статика |
-| `internal/web/static/index.html` | 24 | каркас страницы: хедер, nav, `#view`, подключение app.js |
-| `internal/web/static/app.js` | 315 | SPA на hash-роутинге, polling, SSE, панели модулей |
-| `internal/web/static/style.css` | 203 | тёмная тема, карточки, лог, бейджи |
-| `internal/modules/system/system_linux.go` | 392 | метрики из `/proc` + `statfs`, виджет, панель, JSON-роут |
-| `internal/modules/system/system_other.go` | 21 | заглушка для не-Linux |
-| `internal/modules/systemd/systemd_linux.go` | 308 | список юнитов, allowlist, действия через `systemctl`, панель |
-| `internal/modules/systemd/systemd_other.go` | 23 | заглушка для не-Linux |
+| `cmd/homelab-monitor/main.go` | 84 | flags, building the object graph, `http.Server`, signals, graceful shutdown |
+| `internal/config/config.go` | 292 | config schema, defaults, clamps, atomic write, mtime watch |
+| `internal/logbuf/logbuf.go` | 122 | ring log buffer, `Seq` numbering, SSE subscribers |
+| `internal/hub/hub.go` | 537 | module registry, states, apply, timeouts, panic safety, host |
+| `internal/hub/plugins_cgo.go` | 53 | loading `.so` (linux + cgo) |
+| `internal/hub/plugins_other.go` | 10 | stub: plugins unavailable |
+| `internal/web/server.go` | 218 | router, all HTTP handlers, SSE, embedded static files |
+| `internal/web/static/index.html` | 24 | page skeleton: header, nav, `#view`, app.js include |
+| `internal/web/static/app.js` | 315 | SPA on hash routing, polling, SSE, module panels |
+| `internal/web/static/style.css` | 203 | dark theme, cards, log, badges |
+| `internal/modules/system/system_linux.go` | 392 | metrics from `/proc` + statfs, widget, panel, JSON route |
+| `internal/modules/system/system_other.go` | 21 | stub for non-Linux |
+| `internal/modules/systemd/systemd_linux.go` | 308 | unit list, allowlist, actions via `systemctl`, panel |
+| `internal/modules/systemd/systemd_other.go` | 23 | stub for non-Linux |
 | `pkg/api/api.go` | 98 | `Module`, `Host`, `Logger`, `Widget`, `Status`, `Register` |
-| `examples/echo-module/main.go` | 73 | референсный плагин: виджет, панель, роут `ping` |
-| `examples/echo-module/go.mod` | — | отдельный модуль, `replace` на корень |
-| `Dockerfile`, `docker-compose.yml` | — | сборка в два этапа + запуск |
-| `deploy/*` | — | юнит systemd, polkit-правило, docker-конфиг |
-| `docs/*` | — | эта и остальные документики |
+| `examples/echo-module/main.go` | 73 | reference plugin: widget, panel, `ping` route |
+| `examples/echo-module/go.mod` | — | separate module, `replace` to the root |
+| `Dockerfile`, `docker-compose.yml` | — | two-stage build + run |
+| `deploy/*` | — | systemd unit, polkit rule, docker config |
+| `docs/*` | — | this and the other little documents |
 
 ---
 
-## 3. Старт процесса
+## 3. Process startup
 
-`main()` по шагам:
+`main()` step by step:
 
-1. **флаги** — `-config`, `-listen`, `-plugins`, `-version`.
-2. **`config.Open(path)`** — читает файл; если его нет, пишет дефолт (`config.Default()`).
-   Битый JSON на старте — фатальная ошибка (`log.Fatalf`), потому что работать без конфига не с чем.
-3. **`-listen` / `-plugins`** — `store.Override()`: меняют конфиг **только в памяти**, в файл не пишут
-   (чтобы тестовый запуск не портил боевой конфиг).
-4. **`logbuf.New(cfg.LogBuffer)`** — кольцо логов.
-5. **`hub.New(store, buf)`** — регистрирует встроенные модули из `api.All()`
-   (они попали туда через `init()` в своих пакетах, подключённых blank-импортами в `main.go`).
-6. **`hub.Boot(cfg)`** — warn про плагины, если сборка без cgo; `reconcilePlugins` + `Apply(cfg)`.
+1. **flags** — `-config`, `-listen`, `-plugins`, `-version`.
+2. **`config.Open(path)`** — reads the file; if it's missing, writes the default (`config.Default()`).
+   Broken JSON at startup is a fatal error (`log.Fatalf`), because there's nothing to work with without a config.
+3. **`-listen` / `-plugins`** — `store.Override()`: changes the config **in memory only**, not written to the file
+   (so a test run doesn't ruin the production config).
+4. **`logbuf.New(cfg.LogBuffer)`** — the log ring.
+5. **`hub.New(store, buf)`** — registers built-in modules from `api.All()`
+   (they got there via `init()` in their packages, pulled in by blank imports in `main.go`).
+6. **`hub.Boot(cfg)`** — warn about plugins if the build has no cgo; `reconcilePlugins` + `Apply(cfg)`.
 7. **`http.Server`** — `ReadHeaderTimeout: 5s`, `IdleTimeout: 120s`,
-   **`WriteTimeout` не выставлен намеренно**: SSE-поток живёт минутами и WriteTimeout его бы рвал.
-8. **`signal.NotifyContext(SIGINT, SIGTERM)`**, горутина `store.Watch(2s, ...)`.
-9. `ListenAndServe` в отдельной горутине; в главной — `select` на сигнал или ошибку листенера.
-10. **shutdown**: `srv.Shutdown(5s)` → `hub.Shutdown()` (стоп всех модулей параллельно).
-    Плагины не выгружаются — процесс всё равно завершается.
+   **`WriteTimeout` deliberately unset**: the SSE stream lives for minutes and WriteTimeout would cut it.
+8. **`signal.NotifyContext(SIGINT, SIGTERM)`**, goroutine `store.Watch(2s, ...)`.
+9. `ListenAndServe` in a separate goroutine; in the main one — `select` on signal or listener error.
+10. **shutdown**: `srv.Shutdown(5s)` → `hub.Shutdown()` (stop all modules in parallel).
+    Plugins are not unloaded — the process is exiting anyway.
 
 ---
 
-## 4. Конфиг (`internal/config`)
+## 4. Config (`internal/config`)
 
-### Модель
+### Model
 
 ```go
 type Module struct {
     Enabled  bool
-    Settings map[string]string   // плоский: схему знает только модуль
+    Settings map[string]string   // flat: only the module knows the schema
 }
 type Config struct {
     Listen     string
     PluginsDir string
     LogBuffer  int
-    Modules    map[string]Module   // по ключу = имя модуля
+    Modules    map[string]Module   // keyed by module name
 }
 ```
 
-Почему `Settings` — плоский `string→string`: ядро не должно знать про поля чужих модулей.
-Цена: UI редактирует JSON руками, без форм (см. ROADMAP).
+Why `Settings` is a flat `string→string`: the core must not know about other modules' fields.
+Cost: the UI edits JSON by hand, no forms (see ROADMAP).
 
-### Инварианты
+### Invariants
 
-- `Normalize()` вызывается **после любого** чтения/записи: `listen` непустой, `plugins_dir`
-  непустой, `log_buffer` в 50..10000, `Modules` и `Settings` не nil.
-- Наружу конфиг отдаётся **копией** (`clone()`): вызывающий не может случайно поменять живое
-  состояние в обход `Store`.
-- Запись **атомарная**: temp-файл в том же каталоге → `chmod 0644` → `rename`.
-  На Windows `rename` поверх существующего файла падает, поэтому есть fallback `remove + rename`.
-  Это тот же код, что работает на сервере, поэтому fallback не удаляем.
+- `Normalize()` is called **after any** read/write: `listen` non-empty, `plugins_dir`
+  non-empty, `log_buffer` in 50..10000, `Modules` and `Settings` not nil.
+- The config is handed out as a **copy** (`clone()`): the caller can't accidentally change live
+  state bypassing `Store`.
+- Writes are **atomic**: temp file in the same directory → `chmod 0644` → `rename`.
+  On Windows `rename` over an existing file fails, hence the `remove + rename` fallback.
+  It's the same code that runs on the server, so the fallback stays.
 
 ### Watch
 
-Горутина, шаг 2 секунды, сравнивает `mtime + size` файла с запомненным отпечатком.
+A goroutine, 2-second step, compares the file's `mtime + size` against the remembered fingerprint.
 
-- Отпечаток изменился и файл **парсится** → `reload()` → `onChange(cfg)` (в main это `hub.Apply`).
-- Отпечаток изменился и файл **битый** → `markBad()` запоминает отпечаток, `onErr(err)` в лог.
-  Повторно о том же битом файле не сообщаем — иначе лог превращается в спам каждые 2 секунды.
-- Файл вернулся к предыдущему (уже применённому) состоянию → сравнение с `bad*` не совпадёт,
-  сработает обычная ветка; если совпадает с уже загруженным — ничего не делает.
+- Fingerprint changed and the file **parses** → `reload()` → `onChange(cfg)` (in main that's `hub.Apply`).
+- Fingerprint changed and the file is **broken** → `markBad()` remembers the fingerprint, `onErr(err)` to the log.
+  We don't report the same broken file again — otherwise the log turns into spam every 2 seconds.
+- File returned to the previous (already applied) state → the comparison with `bad*` won't match,
+  the normal branch runs; if it matches the already loaded config — it does nothing.
 
-Внимание: `Save()`/`Update()` пишут файл **и** обновляют отпечаток, поэтому собственная запись
-не приводит к «внешнему изменению». Гонки между UI-записью и ручной правкой в редакторе
-физически возможны — выигрывает тот, кто записал последним; данные не теряются, потому что
-обе записи атомарные.
-
----
-
-## 5. Логи (`internal/logbuf`)
-
-`Entry{Seq, Time, Level, Module, Message, Fields}`. Кольцо фиксированного размера
-(`log_buffer`, минимум 16 записей). Память: `cap × sizeof(Entry)`, т.е. при 500 записях — десятки КБ.
-
-- `Add()` под `mu`: выдаёт `Seq`, кладёт в `ring[head]`, копирует список подписчиков,
-  отпускает лок, печатает в stderr (для journald), рассылает подписчикам.
-- **Медленный подписчик не тормозит логгер**: канал буфера 128, при переполнении запись дропается
-  (`select` с `default`). Потеря логов у конкретного браузера — ок; зависание ядра — нет.
-- `Subscribe()` не закрывает канал при отписке: между копированием списка и отправкой лок отпущен,
-  `close` дал бы панику «send on closed channel». Поэтому подписчик просто перестаёт получать,
-  а канал уходит в GC.
-- `Recent(n)` / `Since(seq, limit)` возвращают копии в хронологическом порядке.
+Note: `Save()`/`Update()` write the file **and** update the fingerprint, so our own write
+doesn't count as an "external change". Races between a UI write and a manual edit in an editor
+are physically possible — last writer wins; no data is lost because both writes are atomic.
 
 ---
 
-## 6. Hub (`internal/hub`) — самое важное
+## 5. Logs (`internal/logbuf`)
+
+`Entry{Seq, Time, Level, Module, Message, Fields}`. Fixed-size ring
+(`log_buffer`, minimum 16 entries). Memory: `cap × sizeof(Entry)`, i.e. at 500 entries — tens of KB.
+
+- `Add()` under `mu`: assigns `Seq`, puts it in `ring[head]`, copies the subscriber list,
+  releases the lock, prints to stderr (for journald), sends to subscribers.
+- **A slow subscriber doesn't slow down the logger**: buffer channel is 128, on overflow the entry is dropped
+  (`select` with `default`). Losing logs for one browser — fine; hanging the core — not.
+- `Subscribe()` doesn't close the channel on unsubscribe: the lock is released between copying the list and sending,
+  and `close` would panic with "send on closed channel". So the subscriber simply stops receiving,
+  and the channel goes to GC.
+- `Recent(n)` / `Since(seq, limit)` return copies in chronological order.
+
+---
+
+## 6. Hub (`internal/hub`) — the most important part
 
 ### Instance
 
-Один модуль в рантайме. Ключевые поля: `module` (реализация), `host` (доступ к ядру),
-`enabled` (из конфига), `state` (`stopped`/`running`/`error`), `msg`, `since`,
-`hash` (отпечаток настроек), `cancel` (контекст жизни), `routes` (кэш `Routes()`).
+One module at runtime. Key fields: `module` (implementation), `host` (access to the core),
+`enabled` (from config), `state` (`stopped`/`running`/`error`), `msg`, `since`,
+`hash` (settings fingerprint), `cancel` (life context), `routes` (cache of `Routes()`).
 
-### Таблица переходов `apply(mc)`
+### Transition table `apply(mc)`
 
-| enabled | state | хеш настроек | действие |
+| enabled | state | settings hash | action |
 |---|---|---|---|
-| false | любой | любой | `stopLocked()` если running → `stopped`, `msg=""` |
-| true | running | совпал | ничего |
-| true | running | другой | stop → start |
-| true | stopped/error | любой | start |
+| false | any | any | `stopLocked()` if running → `stopped`, `msg=""` |
+| true | running | same | nothing |
+| true | running | different | stop → start |
+| true | stopped/error | any | start |
 
-`apply` вызывается из `Apply(cfg)` для всех модулей; отсутствие модуля в конфиге = `enabled:false`.
+`apply` is called from `Apply(cfg)` for all modules; a module missing from the config = `enabled:false`.
 
 ### startLocked
 
-1. Если ещё не инициализирован: `Init(host)` (таймаут 10 с, паника ловится).
-   Успех → `inited=true`, `routes = Routes()` (кэшируются навсегда: модуль не может менять роуты
-   на ходу, это упрощает маршрутизацию).
-2. Создаётся `context.WithCancel` и передаётся в `Start(ctx)` (таймаут 10 с).
-   Фоновые горутины модуля должны умирать по `ctx.Done()`.
-3. Успех: `state=running`, `hash=hash(settings)`.
+1. If not yet initialized: `Init(host)` (timeout 10 s, panics caught).
+   Success → `inited=true`, `routes = Routes()` (cached forever: a module can't change routes
+   on the fly, this simplifies routing).
+2. A `context.WithCancel` is created and passed to `Start(ctx)` (timeout 10 s).
+   The module's background goroutines must die on `ctx.Done()`.
+3. Success: `state=running`, `hash=hash(settings)`.
 
 ### stopLocked
 
-`cancel()` → `Stop(ctx)` с таймаутом 10 с (ошибка — в лог, но состояние всё равно `stopped`:
-не даём модулю блокировать выключение).
+`cancel()` → `Stop(ctx)` with a 10 s timeout (error goes to the log, but state is still `stopped`:
+we don't let a module block shutdown).
 
 ### settingsHash
 
-`sha256(json(settings))`, первые 8 байт в hex. Сравнение хешей — единственный способ понять,
-что настройки изменились, не зная их схемы.
+`sha256(json(settings))`, first 8 bytes in hex. Comparing hashes is the only way to tell
+the settings changed without knowing their schema.
 
-### Таймауты и паника
+### Timeouts and panics
 
-Любой вызов модуля идёт через `guardedCall(d, fn)`: горутина + `select` на таймер + `recover`.
-Паника внутри модуля = ошибка вызова, ядро живёт. Это не паранойя: `.so` пишет кто угодно.
+Any call into a module goes through `guardedCall(d, fn)`: goroutine + `select` on a timer + `recover`.
+A panic inside a module = a call error, the core lives on. This is not paranoia: anyone can write a `.so`.
 
-`widget()` отдельно: таймаут 3 с, при просрочке карточка просто не показывается в этом опросе —
-дашборд не должен ждать медленный модуль.
+`widget()` separately: 3 s timeout, on expiry the card simply isn't shown in this poll —
+the dashboard shouldn't wait for a slow module.
 
-### `info()` — что видит UI
+### `info()` — what the UI sees
 
-Берёт поля инстанса, затем (если running) спрашивает `module.Status()`:
-`Status.State == "error"` перекрывает `state`, `Status.Message` — поле `message`.
-Так модуль может «упасть изнутри», не роняя `Start`.
+Takes the instance fields, then (if running) asks `module.Status()`:
+`Status.State == "error"` overrides `state`, `Status.Message` — the `message` field.
+This way a module can "fail from within" without crashing `Start`.
 
-### Роуты
+### Routes
 
-`Route(name, path)` отдаёт хендлер только если модуль `running`. Неизвестный модуль или путь — 404.
-Всё остальное — забота модуля.
+`Route(name, path)` returns the handler only if the module is `running`. Unknown module or path — 404.
+Everything else is the module's business.
 
-### Плагины
+### Plugins
 
-`reconcilePlugins(dir)` при каждом `Apply`:
+`reconcilePlugins(dir)` on every `Apply`:
 
-1. читает `*.so` из `plugins_dir`;
-2. уже загруженные (по **пути**) пропускает — `plugin.Open` одного файла второй раз не делается;
-3. неудачную загрузку запоминает как `""` в `map[path]name`, чтобы не пытаться каждые 2 секунды;
-4. исчезнувшие файлы → `remove(name)`: модуль останавливается и пропадает из списка.
-   **Код из памяти не выгружается** — это ограничение Go; в лог это видно как `module removed`.
+1. reads `*.so` from `plugins_dir`;
+2. skips already loaded ones (by **path**) — `plugin.Open` of the same file is never done twice;
+3. a failed load is remembered as `""` in `map[path]name`, so we don't retry every 2 seconds;
+4. disappeared files → `remove(name)`: the module stops and disappears from the list.
+   **The code is not unloaded from memory** — a Go limitation; it shows in the log as `module removed`.
 
-`loadPluginFile` (сборка `linux && cgo`):
-`plugin.Open` → `Lookup("Module")` → принимает `func() api.Module`, `*func() api.Module`
-(так `Lookup` возвращает переменную) и само значение `api.Module`.
+`loadPluginFile` (`linux && cgo` build):
+`plugin.Open` → `Lookup("Module")` → accepts `func() api.Module`, `*func() api.Module`
+(that's how `Lookup` returns a variable) and the `api.Module` value itself.
 
-Сборка без cgo/на другой ОС: `pluginsSupported=false`, ядро пишет warn и не трогает каталог.
+Build without cgo/on another OS: `pluginsSupported=false`, the core logs a warn and doesn't touch the directory.
 
 ### Host
 
-`host{name, store, log}` реализует `api.Host`: `Log()` (логгер с тегом модуля),
-`Setting(key)` / `SettingBool(key, def)` — читают **текущий** конфиг из `Store`
-(так модуль всегда видит актуальные настройки, даже если они поменяются без рестарта).
+`host{name, store, log}` implements `api.Host`: `Log()` (logger tagged with the module name),
+`Setting(key)` / `SettingBool(key, def)` — read the **current** config from `Store`
+(so a module always sees up-to-date settings, even if they change without a restart).
 
-### Локи
+### Locks
 
-| лок | что защищает |
+| lock | what it protects |
 |---|---|
-| `Hub.applyMu` | сериализует `Apply` (конфиг-watch и UI могут прийти одновременно) |
+| `Hub.applyMu` | serializes `Apply` (config watch and UI can arrive at the same time) |
 | `Hub.mu` (RW) | `insts`, `files` |
-| `Instance.mu` | состояние инстанса и lifecycle |
-| `Store.mu` | конфиг и отпечаток |
-| `Buffer.mu` | кольцо логов и подписчики |
+| `Instance.mu` | instance state and lifecycle |
+| `Store.mu` | config and fingerprint |
+| `Buffer.mu` | log ring and subscribers |
 
-Порядок: `applyMu → Instance.mu → Store.mu`. `Hub.mu` берётся только на короткие операции
-и **никогда** не удерживается во время вызова модуля. Нарушение этого порядка = дедлок
-(например, если начать звать `Apply` из-под `Instance.mu`).
+Order: `applyMu → Instance.mu → Store.mu`. `Hub.mu` is taken only for short operations
+and **never** held during a module call. Violating this order = deadlock
+(e.g. if you start calling `Apply` from under `Instance.mu`).
 
 ---
 
-## 7. HTTP-слой (`internal/web`)
+## 7. HTTP layer (`internal/web`)
 
-| маршрут | метод | что делает |
+| route | method | what it does |
 |---|---|---|
-| `/api/status` | GET | версия, uptime, listen, `runtime.MemStats`, счётчик модулей |
+| `/api/status` | GET | version, uptime, listen, `runtime.MemStats`, module counter |
 | `/api/modules` | GET | `[]Info` |
 | `/api/modules/{name}/{op}` | POST | `enable` / `disable` / `restart` |
-| `/api/widgets` | GET | карточки всех running-модулей |
-| `/api/logs?limit=N` | GET | последние N записей (N ≤ размер кольца) |
-| `/api/logs/stream` | GET | SSE: реплей 100 записей + live + ping каждые 20 с |
-| `/api/config` | GET/PUT | чтение/запись конфига (PUT: `DisallowUnknownFields`, лимит тела 1 МиБ) |
-| `/api/mod/{name}/{rest...}` | любой | проксирование в модуль |
-| `/` и всё остальное | GET/HEAD | встроенная статика (`go:embed static`), остальные методы — 405 |
+| `/api/widgets` | GET | cards of all running modules |
+| `/api/logs?limit=N` | GET | last N entries (N ≤ ring size) |
+| `/api/logs/stream` | GET | SSE: replay 100 entries + live + ping every 20 s |
+| `/api/config` | GET/PUT | read/write config (PUT: `DisallowUnknownFields`, body limit 1 MiB) |
+| `/api/mod/{name}/{rest...}` | any | proxy into the module |
+| `/` and everything else | GET/HEAD | embedded static files (`go:embed static`), other methods — 405 |
 
-Нюансы, которые легко забыть при доработке:
+Nuances that are easy to forget when reworking:
 
-- `mux.Handle("/", ...)` без метода, а не `GET /`: `GET /` конфликтует с `/api/mod/{name}/{rest...}`
-  (у второго метода нет) — паника при старте `ServeMux`. Проверка метода перенесена внутрь хендлера.
-- SSE-ответу нужны `Cache-Control: no-cache` и `X-Accel-Buffering: no`, иначе nginx буферизует поток.
-- `recoverMW` ловит панику в хендлере и отдаёт 500, процесс живёт.
-- Статика: `app.js`/`style.css` кэшируются на 300 с, HTML — `no-cache` (чтобы обновление версии
-  подхватывалось сразу).
+- `mux.Handle("/", ...)` without a method, not `GET /`: `GET /` conflicts with `/api/mod/{name}/{rest...}`
+  (the latter has no method) — `ServeMux` panics at startup. The method check is moved inside the handler.
+- The SSE response needs `Cache-Control: no-cache` and `X-Accel-Buffering: no`, otherwise nginx buffers the stream.
+- `recoverMW` catches a panic in the handler and returns 500, the process lives on.
+- Static files: `app.js`/`style.css` are cached for 300 s, HTML — `no-cache` (so a version update
+  is picked up immediately).
 
 ---
 
-## 8. Встроенные модули
+## 8. Built-in modules
 
 ### system (`/proc`)
 
-Тикер 2 с в `Start`; каждый сэмпл — синхронное чтение файлов под мьютексом.
+A 2 s ticker in `Start`; each sample is a synchronous read of files under a mutex.
 
-| метрика | источник | как считается |
+| metric | source | how it's computed |
 |---|---|---|
-| CPU % | `/proc/stat`, строка `cpu ` | `(Δtotal − Δ(idle+iowait)) / Δtotal × 100`, дельта с прошлым сэмплом |
+| CPU % | `/proc/stat`, the `cpu ` line | `(Δtotal − Δ(idle+iowait)) / Δtotal × 100`, delta from the previous sample |
 | RAM / swap | `/proc/meminfo` | `MemTotal − MemAvailable`, `SwapTotal − SwapFree`, kB × 1024 |
-| Диск `/` | `syscall.Statfs` | `Blocks × Bsize`, свободно `Bavail × Bsize` |
-| Сеть | `/proc/net/dev` | сумма `rx` (поле 0) и `tx` (поле 8) по всем интерфейсам кроме `lo`; скорость — дельта / время |
-| Load | `/proc/loadavg` | первые три числа |
-| Uptime | `/proc/uptime` | первое число |
-| Ядра | `runtime.NumCPU()` | — |
+| Disk `/` | `syscall.Statfs` | `Blocks × Bsize`, free `Bavail × Bsize` |
+| Net | `/proc/net/dev` | sum of `rx` (field 0) and `tx` (field 8) over all interfaces except `lo`; rate — delta / time |
+| Load | `/proc/loadavg` | the first three numbers |
+| Uptime | `/proc/uptime` | the first number |
+| Cores | `runtime.NumCPU()` | — |
 
-Первый сэмпл после старта не имеет дельты → `CPU 0%`, скорость сети 0. Это нормально, второй
-сэмпл через 2 с уже правильный.
+The first sample after start has no delta → `CPU 0%`, net rate 0. That's normal, the second
+sample 2 s later is already correct.
 
-Роуты: `snapshot` (весь JSON) и `panel` (HTML-таблица).
+Routes: `snapshot` (the whole JSON) and `panel` (HTML table).
 
 ### systemd
 
-`Init` сразу проверяет `exec.LookPath("systemctl")` — нет бинаря, модуль в `error` с внятным текстом.
+`Init` immediately checks `exec.LookPath("systemctl")` — no binary, the module goes into `error` with a clear message.
 
 - `units()` — `systemctl list-units --type=service --all --no-pager --plain --no-legend`,
-  парсинг по пробелам (первые 4 поля + описание). Кэш 10 с, форс-инвалид после действия.
-- `allow_control` + `units` (allowlist) читаются в `Init`; **пустой allowlist = нельзя ничего**.
-- `unitRe` (`^[A-Za-z0-9@._:\-]+$`) — защита от мусора в argv и в HTML.
-- `handleAction`: POST, проверки `control → allowlist → regex → action`, затем `systemctl <action> <unit>`
-  с таймаутом 20 с; вывод возвращается в JSON.
-- Панель: таблица юнитов, бейджи `ok`/`crit`/`warn`, кнопки только для разрешённых единиц,
-  действия — через `data-hl-action`/`data-hl-body` (inline JS в панели не выполняется).
+  parsed by whitespace (first 4 fields + description). Cache 10 s, force-invalidated after an action.
+- `allow_control` + `units` (allowlist) are read in `Init`; **an empty allowlist = nothing is allowed**.
+- `unitRe` (`^[A-Za-z0-9@._:\-]+$`) — protection against garbage in argv and in HTML.
+- `handleAction`: POST, checks `control → allowlist → regex → action`, then `systemctl <action> <unit>`
+  with a 20 s timeout; the output is returned in JSON.
+- Panel: unit table, `ok`/`crit`/`warn` badges, buttons only for allowed units,
+  actions via `data-hl-action`/`data-hl-body` (inline JS in the panel is not executed).
 
 ---
 
-## 9. Сценарии
+## 9. Scenarios
 
-### Дашборд
+### Dashboard
 
 ```
 app.js: setInterval 2s
-  → GET /api/status  +  GET /api/widgets          (параллельно)
-  → hub.Infos() → по каждому running: module.Status()
-  → hub.Widgets() → по каждому running: module.Widget() (таймаут 3s)
-  → замена DOM целиком
+  → GET /api/status  +  GET /api/widgets          (in parallel)
+  → hub.Infos() → per running module: module.Status()
+  → hub.Widgets() → per running module: module.Widget() (3s timeout)
+  → replace the whole DOM
 ```
 
-Если модуль завис — карточка исчезает на один опрос, остальные живут.
+If a module hangs — the card disappears for one poll, the rest live on.
 
-### Клик «enable» на странице Modules
+### Clicking "enable" on the Modules page
 
 ```
 POST /api/modules/systemd/enable
-  → hub.SetEnabled → store.Update (пишет config.json) → hub.Apply(cfg)
+  → hub.SetEnabled → store.Update (writes config.json) → hub.Apply(cfg)
   → apply → startLocked → Init/Start
-  → ответ {"ok":true}
-app.js через 3 с делает GET /api/modules и перерисовывает
+  → response {"ok":true}
+app.js after 3 s does GET /api/modules and re-renders
 ```
 
-Есть второй путь тех же изменений: поменять `enabled` в `config.json` руками → watch (2 с) → `Apply`.
+There's a second path for the same changes: edit `enabled` in `config.json` by hand → watch (2 s) → `Apply`.
 
-### Правка настроек через UI
+### Editing settings through the UI
 
-`PUT /api/config` целиком перезаписывает конфиг. Ядро не мержит: что прислали, то и сохранили
-(после `Normalize`). `apply` увидит разницу хешей и перезапустит только затронутые модули.
+`PUT /api/config` overwrites the config wholesale. The core does not merge: whatever was sent is what's saved
+(after `Normalize`). `apply` sees a hash difference and restarts only the affected modules.
 
-### Кнопка в панели модуля
+### A button in a module panel
 
 ```
 <span data-hl-action="/api/mod/systemd/action" data-hl-body='{"unit":"nginx.service","action":"restart"}'>
-  → app.js (делегированный обработчик) POST
-  → server.handleModule → hub.Route("systemd","action") → модуль исполняет
-  → через 600 мс панель перезагружается (loadPanel)
+  → app.js (delegated handler) POST
+  → server.handleModule → hub.Route("systemd","action") → the module executes
+  → after 600 ms the panel reloads (loadPanel)
 ```
 
-### Появление нового `.so`
+### A new `.so` appears
 
 ```
-положил plugins/new.so
-→ любое изменение конфига ИЛИ enable/restart любого модуля → Apply
-→ reconcilePlugins: файл новый → plugin.Open → hub.add
-→ модуль в списке, но выключен, пока его нет в config.modules
+put plugins/new.so
+→ any config change OR enable/restart of any module → Apply
+→ reconcilePlugins: file is new → plugin.Open → hub.add
+→ the module is in the list, but disabled while it's not in config.modules
 ```
 
-Автоподхвата «просто по факту появления файла» нет: `reconcilePlugins` вызывается только из `Apply`.
-Хочешь мгновенно — тронь конфиг или нажми restart/enable в UI.
+There's no auto-pickup "just because a file appeared": `reconcilePlugins` is only called from `Apply`.
+Want it instantly — touch the config or press restart/enable in the UI.
 
 ---
 
-## 10. Отказы и что видно
+## 10. Failures and what's visible
 
-| что сломалось | поведение |
+| what broke | behavior |
 |---|---|
-| модуль паникует в `Init/Start/Widget/Status` | ловится, модуль в `error`, процесс жив |
-| модуль не уложился в 10 с | «timed out», `error`, горутина-модуль может остаться висеть (утечка) |
-| `systemctl` отсутствует | модуль systemd в `error` с текстом, остальные живы |
-| битый `config.json` на диске | ошибка в лог один раз, работает последний хороший конфиг |
-| битый `config.json` на старте | процесс не поднимается (`log.Fatalf`) |
-| плагин собран другим toolchain | `plugin.Open` ошибка в лог, модуль не появляется |
-| порт занят | `log.Fatalf("listen ...")`, exit 1 |
-| SSE через прокси с буферизацией | страница Logs пустая до накопления буфера — лечится `proxy_buffering off` |
-| браузер отвалился от SSE | канал подписчика живёт до `ctx.Done()`, запись дропается по переполнению |
+| module panics in `Init/Start/Widget/Status` | caught, module in `error`, process alive |
+| module didn't finish in 10 s | "timed out", `error`, the module goroutine may hang forever (leak) |
+| `systemctl` missing | systemd module in `error` with text, the rest alive |
+| broken `config.json` on disk | error logged once, the last good config keeps working |
+| broken `config.json` at startup | process doesn't come up (`log.Fatalf`) |
+| plugin built with another toolchain | `plugin.Open` error in the log, module doesn't appear |
+| port busy | `log.Fatalf("listen ...")`, exit 1 |
+| SSE through a buffering proxy | Logs page empty until the buffer fills — fixed by `proxy_buffering off` |
+| browser dropped the SSE connection | subscriber channel lives until `ctx.Done()`, entries dropped on overflow |
 
 ---
 
-## 11. Куда добавлять код
+## 11. Where to add code
 
-### Новый встроенный модуль
+### New built-in module
 
-1. `internal/modules/<name>/<name>_linux.go` + `_other.go` заглушка (если код платформенный).
+1. `internal/modules/<name>/<name>_linux.go` + `_other.go` stub (if the code is platform-specific).
 2. `func init() { api.Register(func() api.Module { return &Module{} }) }`.
-3. blank-импорт в `cmd/homelab-monitor/main.go`.
-4. Добавить блок в `config.Default()`? **Нет** (дефолт — только то, что должно стартовать из коробки).
-   Достаточно, чтобы его можно было включить в `config.modules.<name>`.
+3. blank import in `cmd/homelab-monitor/main.go`.
+4. Add a block to `config.Default()`? **No** (default = only what must start out of the box).
+   It's enough that it can be enabled in `config.modules.<name>`.
 
-### Новый плагин
+### New plugin
 
-`examples/echo-module` как шаблон; отдельный `go.mod` с `replace` на корень; сборка
-`CGO_ENABLED=1 go build -buildmode=plugin`. Флаги — как у ядра (без `-trimpath`).
+`examples/echo-module` as a template; separate `go.mod` with `replace` to the root; build
+`CGO_ENABLED=1 go build -buildmode=plugin`. Flags — same as the core (no `-trimpath`).
 
-### Новый системный роут
+### New system route
 
-`internal/web/server.go`: хендлер + строка в `New()`. Если это «страница» — ещё роут в `app.js`
-и `<a data-nav>` в `index.html`.
+`internal/web/server.go`: handler + a line in `New()`. If it's a "page" — also a route in `app.js`
+and `<a data-nav>` in `index.html`.
 
-### Новая вкладка UI
+### New UI tab
 
-`routes` в `app.js` + пункт `nav` + рендер-функция. Стили — на существующих классах
+`routes` in `app.js` + a `nav` item + a render function. Styles — on existing classes
 `card`, `rows`, `row`, `badge`, `btn`, `mpanel`.
 
 ---
 
-## 12. Чего в коде нет (сознательно)
+## 12. What's deliberately absent from the code
 
-- аутентификации, CSRF, TLS — по решению: LAN-only, наружу через reverse-proxy;
-- истории метрик и графиков — только мгновенные значения;
-- записи логов на диск — только stderr (journald);
-- изоляции плагинов по ресурсам — только таймауты и `recover`;
-- многохостовости/агентов — одна машина, одна панель;
-- миграций конфига — схема плоская, старые поля просто игнорируются модулями.
+- authentication, CSRF, TLS — by decision: LAN-only, external access through a reverse-proxy;
+- metric history and graphs — instant values only;
+- writing logs to disk — stderr only (journald);
+- plugin resource isolation — only timeouts and `recover`;
+- multi-host/agents — one machine, one panel;
+- config migrations — the schema is flat, old fields are simply ignored by modules.
 
-Всё это в разной степени нужно (см. `docs/ROADMAP.md`), но добавлять надо осознанно:
-каждый пункт либо тянет зависимость, либо увеличивает поверхность атаки.
+All of this is needed to varying degrees (see `docs/ROADMAP.md`), but it must be added deliberately:
+each item either drags in a dependency or increases the attack surface.
